@@ -4,20 +4,27 @@
 #include <sstream>
 #include <unordered_map>
 
-enum class Command {
+enum class Action {
   echo,
   exit,
+  type,
   not_found
 };
 
+struct Command {
+  Action action;
+  std::string cmd_name;
+  bool is_builtin;
+};
+
 const std::unordered_map<std::string, Command> COMMAND_LOOKUP = {
-  {"echo", Command::echo},
-  {"exit", Command::exit},
+  {"echo", Command{Action::echo, "echo", true}},
+  {"exit", Command{Action::exit, "exit", true}},
+  {"type", Command{Action::type, "type", true}}
 };
 
 struct ParsedInput {
   Command cmd;
-  std::string cmd_name;
   std::vector<std::string> args;
 };
 
@@ -27,27 +34,50 @@ ParsedInput read_input(const std::string& input) {
   std::vector<std::string> tokens;
 
   while (ss >> token) tokens.emplace_back(token);
-  if (tokens.empty()) return {Command::not_found, {}};
+  if (tokens.empty()) return {Command{Action::not_found, "", false}, {}};
 
-  std::string command = tokens[0];
+  std::string command = tokens.front();
   std::vector<std::string> args(tokens.begin() + 1, tokens.end());
 
   return {
-    COMMAND_LOOKUP.contains(command) ? COMMAND_LOOKUP.at(command) : Command::not_found,
-    command,
+    COMMAND_LOOKUP.contains(command) ? COMMAND_LOOKUP.at(command) : Command{Action::not_found, command, false},
     args
   };
 }
 
 void evaluate(const ParsedInput& input) {
-  switch (input.cmd) {
-    case Command::echo: {
-      for (std::size_t i = 0; i < input.args.size(); ++i) {
-        std::cout << input.args[i] + (i == input.args.size() -1 ? "\n" : " "); 
+  switch (input.cmd.action) {
+    case Action::echo: {
+      if (input.args.empty()) {
+	std::cout << "\n";
+      } else {
+        for (std::size_t i = 0; i < input.args.size(); ++i) {
+          std::cout << input.args[i] + (i == input.args.size() -1 ? "\n" : " "); 
+        }
       }
       break;
     }
-    default: break;
+
+    case Action::type: {
+      if (input.args.empty()) {
+	std::cout << "no command provided\n";
+      } else {
+        Command cmd = COMMAND_LOOKUP.contains(input.args.front()) 
+	  ? COMMAND_LOOKUP.at(input.args.front())
+	  : Command{Action::not_found, "", false};
+
+	std::cout << input.args.front();
+	if (cmd.action == Action::not_found) {
+	  std::cout << ": not found\n";
+	} else {
+	  std::cout << " is " << (cmd.is_builtin ? "" : "NOT ") << "a shell builtin\n";
+	}
+      }
+      break;
+    }
+
+    default: 
+	break;
   }
 }
 
@@ -64,9 +94,9 @@ int main() {
     std::getline(std::cin, input);
     ParsedInput parsed_input = read_input(input);
 
-    if (parsed_input.cmd == Command::exit) return 0;
-    if (parsed_input.cmd == Command::not_found) {
-      std::cout << parsed_input.cmd_name << ": command not found\n";
+    if (parsed_input.cmd.action == Action::exit) return 0;
+    if (parsed_input.cmd.action == Action::not_found) {
+      std::cout << parsed_input.cmd.cmd_name << ": command not found\n";
     } else {
       evaluate(parsed_input);
     }
