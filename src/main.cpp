@@ -37,6 +37,12 @@ int main() {
         Shell::exec_external_program(parsed_input.cmd.cmd_name, parsed_input.args);
         break;
       }
+
+      case Shell::Action::pwd: {
+        Shell::exec_pwd();
+        break;
+      }
+
       default: 
         break;
     }

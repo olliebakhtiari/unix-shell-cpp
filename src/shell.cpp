@@ -12,7 +12,8 @@ namespace Shell {
     static const std::unordered_map<std::string_view, Command> look_up = {
       {"echo", {Action::echo, "echo"}},
       {"exit", {Action::exit, "exit"}},
-      {"type", {Action::type, "type"}}
+      {"type", {Action::type, "type"}},
+      {"pwd", {Action::pwd, "pwd"}}
     };
 
     auto it = look_up.find(cmd_name);
@@ -90,39 +91,36 @@ namespace Shell {
     if (args.empty()) return;
 
     std::string cmd = args.front();
-    Action a = get_command(cmd).action;
-
-    if (a == Action::echo || a == Action::exit || a == Action::type) {
-      std::cout << cmd << " is a shell builtin\n";
-    } else {
-      std::string executable = search_for_executable_on_path(cmd);
-      if (!executable.empty()) {
-        std::cout << cmd << " is " << executable << "\n";
-      } else {
-        std::cout << cmd << ": not found\n";
-      }
-    }
+    Command c = get_command(cmd);
+    
+    if (c.action == Action::not_found) std::cout << cmd << ": not found\n";
+    else if (c.action == Action::external_program) std::cout << cmd << " is " << c.cmd_name << "\n";
+    else std::cout << cmd << " is a shell builtin\n";
   }
 
 void exec_external_program(const std::string& executable, const std::vector<std::string>& args) {
-    pid_t pid = fork();
+  pid_t pid = fork();
 
-    if (pid == 0) {
-        std::filesystem::path p(executable);
-        std::string cmd_name = p.filename().string();
+  if (pid == 0) {
+    std::filesystem::path p(executable);
+    std::string cmd_name = p.filename().string();
 
-        std::vector<char*> c_args;
-        c_args.push_back(const_cast<char*>(cmd_name.c_str())); 
-        for (auto& a : args) c_args.push_back(const_cast<char*>(a.c_str()));
-        c_args.push_back(nullptr);
+    std::vector<char*> c_args;
+    c_args.push_back(const_cast<char*>(cmd_name.c_str())); 
+    for (auto& a : args) c_args.push_back(const_cast<char*>(a.c_str()));
+    c_args.push_back(nullptr);
 
-        execv(executable.c_str(), c_args.data());
+    execv(executable.c_str(), c_args.data());
 
-        _exit(1);
-    } else if (pid > 0) {
-        int status;
-        waitpid(pid, &status, 0);
-    }
+    _exit(1);
+  } else if (pid > 0) {
+    int status;
+    waitpid(pid, &status, 0);
+  }
+}
+
+void exec_pwd() {
+  std::cout << std::filesystem::current_path().string() << "\n";
 }
 
 } // namespace Shell
