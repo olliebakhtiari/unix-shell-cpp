@@ -1,0 +1,37 @@
+#pragma once
+
+#include <string>
+#include<vector>
+#include<filesystem>
+
+namespace Shell {
+
+  enum class Action {
+    echo,
+    exit,
+    type,
+    external_program,
+    not_found
+  };
+
+  struct Command {
+    Action action;
+    std::string cmd_name;
+  };
+
+  struct ParsedInput {
+    Command cmd;
+    std::vector<std::string> args;
+  };
+
+  ParsedInput read_input(std::string input);
+  Command get_command(const std::string& cmd_name);
+
+  std::string search_for_executable_on_path(const std::string& file_name);
+  bool is_executable(const std::filesystem::path& p);
+
+  void exec_type(const std::vector<std::string>& args);
+  void exec_echo(const std::vector<std::string>& args);
+  void exec_external_program(const std::string& executable, const std::vector<std::string>& args);
+
+}; // namespace Shell
