@@ -13,7 +13,8 @@ namespace Shell {
       {"echo", {Action::echo, "echo"}},
       {"exit", {Action::exit, "exit"}},
       {"type", {Action::type, "type"}},
-      {"pwd", {Action::pwd, "pwd"}}
+      {"pwd", {Action::pwd, "pwd"}},
+      {"cd", {Action::cd, "cd"}}
     };
 
     auto it = look_up.find(cmd_name);
@@ -98,29 +99,49 @@ namespace Shell {
     else std::cout << cmd << " is a shell builtin\n";
   }
 
-void exec_external_program(const std::string& executable, const std::vector<std::string>& args) {
-  pid_t pid = fork();
+  void exec_external_program(const std::string& executable, const std::vector<std::string>& args) {
+    pid_t pid = fork();
 
-  if (pid == 0) {
-    std::filesystem::path p(executable);
-    std::string cmd_name = p.filename().string();
+    if (pid == 0) {
+      std::filesystem::path p(executable);
+      std::string cmd_name = p.filename().string();
 
-    std::vector<char*> c_args;
-    c_args.push_back(const_cast<char*>(cmd_name.c_str())); 
-    for (auto& a : args) c_args.push_back(const_cast<char*>(a.c_str()));
-    c_args.push_back(nullptr);
+      std::vector<char*> c_args;
+      c_args.push_back(const_cast<char*>(cmd_name.c_str())); 
+      for (auto& a : args) c_args.push_back(const_cast<char*>(a.c_str()));
+      c_args.push_back(nullptr);
 
-    execv(executable.c_str(), c_args.data());
+      execv(executable.c_str(), c_args.data());
 
-    _exit(1);
-  } else if (pid > 0) {
-    int status;
-    waitpid(pid, &status, 0);
+      _exit(1);
+    } else if (pid > 0) {
+      int status;
+      waitpid(pid, &status, 0);
+    }
   }
-}
 
-void exec_pwd() {
-  std::cout << std::filesystem::current_path().string() << "\n";
-}
+  void exec_pwd() {
+    std::cout << std::filesystem::current_path().string() << "\n";
+  }
 
+  void exec_cd(const std::vector<std::string>& args) {
+    if (args.empty()) return;
+
+    std::string path_given = args.front();
+    std::error_code ec;
+
+    if (path_given[0] == '/') {
+      std::filesystem::path new_path = std::filesystem::weakly_canonical(path_given, ec);
+      if (!ec && std::filesystem::exists(new_path) && std::filesystem::is_directory(new_path)) {
+        try {
+          std::filesystem::current_path(new_path, ec);
+          if (ec) std::cout << "error\n";
+        } catch (std::filesystem::filesystem_error& e) {
+          std::cout << "Error" << "\n";
+        }
+      } else {
+        std::cout << "cd: " << path_given << ": No such file or directory\n";
+      }
+    }
+  }
 } // namespace Shell

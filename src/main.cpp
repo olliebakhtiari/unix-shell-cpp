@@ -42,6 +42,11 @@ int main() {
         Shell::exec_pwd();
         break;
       }
+      
+      case Shell::Action::cd: {
+        Shell::exec_cd(parsed_input.args);
+        break;
+      }
 
       default: 
         break;

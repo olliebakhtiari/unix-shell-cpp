@@ -12,6 +12,7 @@ namespace Shell {
     type,
     external_program,
     pwd,
+    cd,
     not_found
   };
 
@@ -35,5 +36,6 @@ namespace Shell {
   void exec_echo(const std::vector<std::string>& args);
   void exec_external_program(const std::string& executable, const std::vector<std::string>& args);
   void exec_pwd();
+  void exec_cd(const std::vector<std::string>& args);
 
 }; // namespace Shell
