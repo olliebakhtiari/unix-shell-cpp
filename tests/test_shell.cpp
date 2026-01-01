@@ -68,7 +68,7 @@ TEST_CASE("read_input handles empty input", "[read_input]") {
   REQUIRE(parsed.args.empty());
 }
 
-TEST_CASE("read_input edge cases", "[read_input]") {
+TEST_CASE("read_input single quotes and collapsing multiple spaces", "[read_input]") {
   SECTION("Collapses multiple unquoted spaces") {
     auto parsed = Shell::read_input("echo   hello      world");
     REQUIRE(parsed.args == std::vector<std::string>{"hello", "world"});
@@ -82,6 +82,28 @@ TEST_CASE("read_input edge cases", "[read_input]") {
 
   SECTION("Handles quotes attached to words") {
     auto parsed = Shell::read_input("echo 'hello'world");
+    REQUIRE(parsed.args == std::vector<std::string>{"helloworld"});
+  }
+}
+
+TEST_CASE("read_input handles double quotes", "[read_input]") {
+  SECTION("Preserves spaces in double quotes") {
+    auto parsed = Shell::read_input("echo \"hello    world\"");
+    REQUIRE(parsed.args == std::vector<std::string>{"hello    world"});
+  }
+
+  SECTION("Handles single quotes inside double quotes") {
+    auto parsed = Shell::read_input("echo \"shell's test\"");
+    REQUIRE(parsed.args == std::vector<std::string>{"shell's test"});
+  }
+
+  SECTION("Concatenates adjacent double quotes") {
+    auto parsed = Shell::read_input("echo \"hello\"\"world\"");
+    REQUIRE(parsed.args == std::vector<std::string>{"helloworld"});
+  }
+
+  SECTION("Handles mixed quoting types") {
+    auto parsed = Shell::read_input("echo 'hello'\"world\"");
     REQUIRE(parsed.args == std::vector<std::string>{"helloworld"});
   }
 }

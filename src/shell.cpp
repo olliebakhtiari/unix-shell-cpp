@@ -31,20 +31,27 @@ namespace Shell {
   ParsedInput read_input(const std::string& input) {
     std::string curr_token;
     std::vector<std::string> tokens;
-    bool in_quotes{false};
-    bool token_started{false};
+    char curr_quote_char = '\0'; // '\0', '\'', or '\"'
+    bool token_started = false;
 
     for (size_t i = 0; i < input.size(); ++i) {
-      if (input[i] == '\'') {
-        in_quotes = !in_quotes;
-        token_started = true;
-      } else if (std::isspace(static_cast<unsigned char>(input[i])) && !in_quotes) {
+      if (input[i] == '\'' || input[i] == '\"') {
+        if (curr_quote_char == '\0') {
+          curr_quote_char = input[i];
+          token_started = true;
+        } else if (curr_quote_char == input[i]) {
+          curr_quote_char = '\0';
+          token_started = true;
+        } else {
+          curr_token += input[i];
+          token_started = true;
+        }
+      } else if (std::isspace(static_cast<unsigned char>(input[i])) && curr_quote_char == '\0') {
         if (token_started) {
           tokens.emplace_back(curr_token);
           curr_token.clear();
           token_started = false;
         }
-        // if token_started false, ignore the space
       } else {
         curr_token += input[i];
         token_started = true;
