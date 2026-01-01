@@ -108,6 +108,28 @@ TEST_CASE("read_input handles double quotes", "[read_input]") {
   }
 }
 
+TEST_CASE("read_input handles backslash escaping", "[read_input]") {
+  SECTION("Escapes spaces outside quotes") {
+    auto parsed = Shell::read_input("echo three\\ \\ \\ spaces");
+    REQUIRE(parsed.args == std::vector<std::string>{"three   spaces"});
+  }
+
+  SECTION("Escapes quotes") {
+    auto parsed = Shell::read_input("echo \\'hello\\'");
+    REQUIRE(parsed.args == std::vector<std::string>{"'hello'"});
+  }
+
+  SECTION("Escapes backslash itself") {
+    auto parsed = Shell::read_input("echo hello\\\\world");
+    REQUIRE(parsed.args == std::vector<std::string>{"hello\\world"});
+  }
+
+  SECTION("Backslash does not escape inside single quotes") {
+    auto parsed = Shell::read_input("echo '\\n'");
+    REQUIRE(parsed.args == std::vector<std::string>{"\\n"});
+  }
+}
+
 TEST_CASE("exec_echo outputs correctly", "[exec_echo]") {
   std::stringstream ss;
   auto old_cout = std::cout.rdbuf(ss.rdbuf());

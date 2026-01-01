@@ -35,7 +35,29 @@ namespace Shell {
     bool token_started = false;
 
     for (size_t i = 0; i < input.size(); ++i) {
-      if (input[i] == '\'' || input[i] == '\"') {
+
+      // handle backslash
+      if (input[i] == '\\' && curr_quote_char != '\'') {
+        if (i + 1 < input.size()) {
+          char next = input[i + 1];
+          if (curr_quote_char == '\"') {
+            if (next == '$' || next == '\"' || next == '\\' || next == '\n') {
+              curr_token += next;
+              i++;
+            } else {
+              curr_token += input[i];
+            }
+          } else {
+            curr_token += next;
+            i++;
+          }
+          token_started = true;
+          continue;
+        }
+      }
+
+      // handle quotes
+      if (input[i] == '\'' || input[i]== '\"') {
         if (curr_quote_char == '\0') {
           curr_quote_char = input[i];
           token_started = true;
@@ -46,12 +68,16 @@ namespace Shell {
           curr_token += input[i];
           token_started = true;
         }
+
+      // handle whitespace
       } else if (std::isspace(static_cast<unsigned char>(input[i])) && curr_quote_char == '\0') {
         if (token_started) {
           tokens.emplace_back(curr_token);
           curr_token.clear();
           token_started = false;
         }
+
+      // handle all other characters
       } else {
         curr_token += input[i];
         token_started = true;
