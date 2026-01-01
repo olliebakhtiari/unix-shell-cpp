@@ -68,6 +68,24 @@ TEST_CASE("read_input handles empty input", "[read_input]") {
   REQUIRE(parsed.args.empty());
 }
 
+TEST_CASE("read_input edge cases", "[read_input]") {
+  SECTION("Collapses multiple unquoted spaces") {
+    auto parsed = Shell::read_input("echo   hello      world");
+    REQUIRE(parsed.args == std::vector<std::string>{"hello", "world"});
+  }
+
+  SECTION("Handles empty quotes as valid arguments") {
+    auto parsed = Shell::read_input("echo ''");
+    REQUIRE(parsed.args.size() == 1);
+    REQUIRE(parsed.args[0] == "");
+  }
+
+  SECTION("Handles quotes attached to words") {
+    auto parsed = Shell::read_input("echo 'hello'world");
+    REQUIRE(parsed.args == std::vector<std::string>{"helloworld"});
+  }
+}
+
 TEST_CASE("exec_echo outputs correctly", "[exec_echo]") {
   std::stringstream ss;
   auto old_cout = std::cout.rdbuf(ss.rdbuf());

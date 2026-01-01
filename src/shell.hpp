@@ -26,7 +26,7 @@ namespace Shell {
     std::vector<std::string> args;
   };
 
-  ParsedInput read_input(std::string input);
+  ParsedInput read_input(const std::string& input);
   Command get_command(const std::string& cmd_name);
 
   std::string search_for_executable_on_path(const std::string& file_name);

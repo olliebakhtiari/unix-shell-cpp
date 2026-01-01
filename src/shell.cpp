@@ -28,12 +28,30 @@ namespace Shell {
     };
   }
 
-  ParsedInput read_input(std::string input) {
-    std::stringstream ss(std::move(input));
-    std::string token;
+  ParsedInput read_input(const std::string& input) {
+    std::string curr_token;
     std::vector<std::string> tokens;
+    bool in_quotes{false};
+    bool token_started{false};
 
-    while (ss >> token) tokens.emplace_back(token);
+    for (size_t i = 0; i < input.size(); ++i) {
+      if (input[i] == '\'') {
+        in_quotes = !in_quotes;
+        token_started = true;
+      } else if (std::isspace(static_cast<unsigned char>(input[i])) && !in_quotes) {
+        if (token_started) {
+          tokens.emplace_back(curr_token);
+          curr_token.clear();
+          token_started = false;
+        }
+        // if token_started false, ignore the space
+      } else {
+        curr_token += input[i];
+        token_started = true;
+      }
+    }
+    if (token_started) tokens.emplace_back(curr_token);
+
     if (tokens.empty()) return {Command{Action::not_found, ""}, {}};
 
     std::string command = tokens.front();
