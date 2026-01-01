@@ -3,7 +3,18 @@
 #include <sstream>
 #include <iostream>
 #include <filesystem>
+#include <cstdlib>
+#include <vector>
+#include <string>
 #include "../src/shell.hpp"
+
+void set_env(const char* name, const char* value) {
+#ifdef _WIN32
+  _putenv_s(name, value);
+#else
+  setenv(name, value, 1);
+#endif
+}
 
 TEST_CASE("get_command returns correct command for builtins", "[get_command]") {
   auto cmd = Shell::get_command("echo");
@@ -28,7 +39,6 @@ TEST_CASE("get_command returns correct command for builtins", "[get_command]") {
 }
 
 TEST_CASE("get_command returns external_program for found executable", "[get_command]") {
-  // Assuming 'ls' is on PATH
   auto cmd = Shell::get_command("ls");
   REQUIRE(cmd.action == Shell::Action::external_program);
   REQUIRE(!cmd.cmd_name.empty());
@@ -115,50 +125,91 @@ TEST_CASE("exec_pwd outputs current path", "[exec_pwd]") {
   Shell::exec_pwd();
   std::cout.rdbuf(old_cout);
 
-  REQUIRE(!ss.str().empty());
-  REQUIRE(ss.str().back() == '\n');
+  std::string output = ss.str();
+  REQUIRE(!output.empty());
+  REQUIRE(output.back() == '\n');
 }
 
-TEST_CASE("exec_cd changes directory with relative path", "[exec_cd]") {
-  namespace fs = std::filesystem;
+TEST_CASE("exec_cd logic", "[exec_cd]") {
   std::filesystem::path original_path = std::filesystem::current_path();
 
-  std::filesystem::path test_dir = original_path / "test_dir_tmp";
-  std::filesystem::create_directory(test_dir);
+  SECTION("relative path navigation") {
+    std::filesystem::path test_dir = original_path / "test_dir_tmp";
+    std::filesystem::create_directory(test_dir);
 
-  Shell::exec_cd({"test_dir_tmp"});
+    Shell::exec_cd({"test_dir_tmp"});
+    REQUIRE(std::filesystem::current_path() == std::filesystem::weakly_canonical(test_dir));
 
-  REQUIRE(std::filesystem::current_path() == test_dir);
+    Shell::exec_cd({".."});
+    REQUIRE(std::filesystem::current_path() == std::filesystem::weakly_canonical(original_path));
 
-  Shell::exec_cd({".."});
-  REQUIRE(std::filesystem::current_path() == original_path);
+    std::filesystem::remove(test_dir);
+  }
 
-  std::filesystem::remove(test_dir);
+  SECTION("absolute path navigation") {
+    std::string target = "/usr";
+    if (!std::filesystem::exists(target)) target = "/";
+
+    Shell::exec_cd({target});
+    REQUIRE(std::filesystem::current_path() == std::filesystem::path(target));
+
+    std::filesystem::current_path(original_path);
+  }
+
+  SECTION("error for non-existent directory") {
+    std::stringstream ss;
+    auto old_cout = std::cout.rdbuf(ss.rdbuf());
+
+    std::string fake = "non_existent_12345";
+    Shell::exec_cd({fake});
+
+    std::cout.rdbuf(old_cout);
+    REQUIRE(ss.str() == "cd: " + fake + ": No such file or directory\n");
+  }
 }
 
-TEST_CASE("exec_cd handles absolute paths", "[exec_cd]") {
-  namespace fs = std::filesystem;
+TEST_CASE("exec_cd handles tilde (~) expansion", "[exec_cd]") {
   std::filesystem::path original_path = std::filesystem::current_path();
+  const char* env_home = std::getenv("HOME");
+  std::string original_home = env_home ? env_home : "";
 
-  std::string target = "/usr"; 
-  if (!std::filesystem::exists(target)) target = "/"; 
+  std::filesystem::path fake_home = std::filesystem::weakly_canonical(original_path / "fake_home_dir");
+  std::filesystem::create_directories(fake_home);
 
-  Shell::exec_cd({target});
+  set_env("HOME", fake_home.string().c_str());
 
-  REQUIRE(std::filesystem::current_path().string() == target);
+  SECTION("cd ~ goes to HOME directory") {
+    std::filesystem::path other_dir = original_path / "some_other_dir";
+    std::filesystem::create_directory(other_dir);
+    std::filesystem::current_path(other_dir);
+
+    Shell::exec_cd({"~"});
+
+    REQUIRE(std::filesystem::current_path() == fake_home);
+
+    std::filesystem::current_path(original_path);
+    std::filesystem::remove(other_dir);
+  }
+
+  SECTION("cd with no arguments goes to HOME directory") {
+    Shell::exec_cd({});
+    REQUIRE(std::filesystem::current_path() == fake_home);
+  }
+
+  SECTION("cd ~/subdir handles paths starting with tilde") {
+    std::filesystem::path sub_dir = fake_home / "projects";
+    std::filesystem::create_directory(sub_dir);
+
+    Shell::exec_cd({"~/projects"});
+
+    REQUIRE(std::filesystem::current_path() == std::filesystem::weakly_canonical(sub_dir));
+  }
 
   std::filesystem::current_path(original_path);
-}
-
-TEST_CASE("exec_cd prints error for non-existent directory", "[exec_cd]") {
-  std::stringstream ss;
-  auto old_cout = std::cout.rdbuf(ss.rdbuf());
-
-  Shell::exec_cd({"this_directory_does_not_exist_12345"});
-
-  std::cout.rdbuf(old_cout);
-
-  REQUIRE(ss.str() == "cd: this_directory_does_not_exist_12345: No such file or directory\n");
+  if (!original_home.empty()) {
+    set_env("HOME", original_home.c_str());
+  }
+  std::filesystem::remove_all(fake_home);
 }
 
 int main(int argc, char* argv[]) {

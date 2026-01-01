@@ -125,13 +125,22 @@ namespace Shell {
   }
   
   void exec_cd(const std::vector<std::string>& args) {
-    if (args.empty() || args.front().empty()) return;
+    if (args.empty()) return exec_cd({"~"});
+    if (args.front().empty()) return;
 
     std::string path_given = args.front();
+    std::filesystem::path target_path;
 
-    std::filesystem::path target_path = path_given.front() == '/'
-      ? std::filesystem::path(path_given)
-      : std::filesystem::current_path() / path_given;
+    if (path_given.front() == '~') {
+      const char* home = std::getenv("HOME");
+      if (!home) return;
+      target_path = std::filesystem::path(home) 
+        / path_given.substr(1 + static_cast<int>(path_given.size() > 1 && path_given[1] == '/'));
+    } else if (path_given.front() == '/') {
+      target_path = std::filesystem::path(path_given);
+    } else {
+      target_path = std::filesystem::current_path() / path_given;
+    }
 
     std::error_code ec;
     std::filesystem::path clean_path = std::filesystem::weakly_canonical(target_path, ec);
