@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <cstdlib>
 #include <vector>
+#include <fstream>
 #include <string>
 #include "../src/shell.hpp"
 
@@ -130,6 +131,28 @@ TEST_CASE("read_input handles backslash escaping", "[read_input]") {
   }
 }
 
+TEST_CASE("read_input handles redirection parsing", "[read_input]") {
+  SECTION("Standard > operator") {
+    auto parsed = Shell::read_input("echo hello > output.txt");
+    REQUIRE(parsed.cmd.action == Shell::Action::echo);
+    REQUIRE(parsed.args == std::vector<std::string>{"hello"});
+    REQUIRE(parsed.redirect_stdout_path == "output.txt");
+  }
+
+  SECTION("File descriptor 1> operator") {
+    auto parsed = Shell::read_input("pwd 1> path.log");
+    REQUIRE(parsed.cmd.action == Shell::Action::pwd);
+    REQUIRE(parsed.args.empty());
+    REQUIRE(parsed.redirect_stdout_path == "path.log");
+  }
+
+  SECTION("Redirection with multiple arguments") {
+    auto parsed = Shell::read_input("echo arg1 arg2 > file.txt");
+    REQUIRE(parsed.args == std::vector<std::string>{"arg1", "arg2"});
+    REQUIRE(parsed.redirect_stdout_path == "file.txt");
+  }
+}
+
 TEST_CASE("exec_echo outputs correctly", "[exec_echo]") {
   std::stringstream ss;
   auto old_cout = std::cout.rdbuf(ss.rdbuf());
@@ -172,10 +195,10 @@ TEST_CASE("exec_type for external", "[exec_type]") {
 
 TEST_CASE("exec_type for not found", "[exec_type]") {
   std::stringstream ss;
-  auto old_cout = std::cout.rdbuf(ss.rdbuf());
+  auto old_cerr = std::cerr.rdbuf(ss.rdbuf());
 
   Shell::exec_type({"nonexistent"});
-  std::cout.rdbuf(old_cout);
+  std::cerr.rdbuf(old_cerr);
 
   REQUIRE(ss.str() == "nonexistent: not found\n");
 }
@@ -220,12 +243,12 @@ TEST_CASE("exec_cd logic", "[exec_cd]") {
 
   SECTION("error for non-existent directory") {
     std::stringstream ss;
-    auto old_cout = std::cout.rdbuf(ss.rdbuf());
+    auto old_cerr = std::cerr.rdbuf(ss.rdbuf());
 
     std::string fake = "non_existent_12345";
     Shell::exec_cd({fake});
 
-    std::cout.rdbuf(old_cout);
+    std::cerr.rdbuf(old_cerr);
     REQUIRE(ss.str() == "cd: " + fake + ": No such file or directory\n");
   }
 }
@@ -272,6 +295,60 @@ TEST_CASE("exec_cd handles tilde (~) expansion", "[exec_cd]") {
     set_env("HOME", original_home.c_str());
   }
   std::filesystem::remove_all(fake_home);
+}
+
+TEST_CASE("Redirection writes built-in output to file", "[redirection]") {
+  std::string test_file = "test_output.txt";
+
+  std::filesystem::remove(test_file);
+
+  SECTION("echo redirected to file") {
+    {
+      Shell::Redirector guard(test_file);
+      Shell::exec_echo({"hello", "redirection"});
+    }
+
+    std::ifstream ifs(test_file);
+    std::string content;
+    std::getline(ifs, content);
+    REQUIRE(content == "hello redirection");
+  }
+
+  SECTION("pwd redirected to file") {
+    {
+      Shell::Redirector guard(test_file);
+      Shell::exec_pwd();
+    }
+
+    std::ifstream ifs(test_file);
+    std::string content;
+    std::getline(ifs, content);
+    REQUIRE(content == std::filesystem::current_path().string());
+  }
+
+  std::filesystem::remove(test_file);
+}
+
+TEST_CASE("Redirection does not capture stderr", "[redirection]") {
+  std::string test_file = "empty_err.txt";
+  std::filesystem::remove(test_file);
+
+  std::stringstream error_output;
+  auto old_cerr = std::cerr.rdbuf(error_output.rdbuf());
+
+  {
+    Shell::Redirector guard(test_file);
+    Shell::exec_type({"nonexistent_command"});
+  }
+
+  std::cerr.rdbuf(old_cerr);
+
+  std::ifstream ifs(test_file);
+  REQUIRE(ifs.peek() == std::ifstream::traits_type::eof());
+
+  REQUIRE(error_output.str() == "nonexistent_command: not found\n");
+
+  std::filesystem::remove(test_file);
 }
 
 int main(int argc, char* argv[]) {

@@ -1,10 +1,13 @@
 #include "shell.hpp"
 #include <iostream>
+#include <csignal>
 
 int main() {
   // Flush after every std::cout / std:cerr
   std::cout << std::unitbuf;
   std::cerr << std::unitbuf;
+
+  signal(SIGINT, SIG_IGN);
 
   std::string input;
 
@@ -19,26 +22,33 @@ int main() {
 
     switch (parsed_input.cmd.action) {
       case Shell::Action::not_found: {
-        std::cout << parsed_input.cmd.cmd_name << ": command not found\n";
+        std::cerr << parsed_input.cmd.cmd_name << ": command not found\n";
         break;
       }
 
       case Shell::Action::echo: {
+        Shell::Redirector guard(parsed_input.redirect_stdout_path);
         Shell::exec_echo(parsed_input.args);
         break;
       }
 
       case Shell::Action::type: {
+        Shell::Redirector guard(parsed_input.redirect_stdout_path);
         Shell::exec_type(parsed_input.args);
         break;
       }
 
       case Shell::Action::external_program: {
-        Shell::exec_external_program(parsed_input.cmd.cmd_name, parsed_input.args);
+        Shell::exec_external_program(
+          parsed_input.cmd.cmd_name,
+          parsed_input.args,
+          parsed_input.redirect_stdout_path
+        );
         break;
       }
 
       case Shell::Action::pwd: {
+        Shell::Redirector guard(parsed_input.redirect_stdout_path);
         Shell::exec_pwd();
         break;
       }

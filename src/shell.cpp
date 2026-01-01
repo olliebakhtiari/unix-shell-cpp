@@ -5,8 +5,28 @@
 #include <cstdlib>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <fcntl.h>
+#include <csignal>
 
 namespace Shell {
+
+  Redirector::Redirector(const std::string& path) : old_stdout(-1), file_fd(-1) {
+    if (path.empty()) return;
+    file_fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (file_fd != -1) {
+      old_stdout = dup(STDOUT_FILENO);
+      dup2(file_fd, STDOUT_FILENO);
+    }
+  }
+
+  Redirector::~Redirector() {
+    if (old_stdout != -1) {
+      std::cout.flush();
+      dup2(old_stdout, STDOUT_FILENO);
+      close(old_stdout);
+    }
+    if (file_fd != -1) close(file_fd);
+  }
 
   Command get_command(const std::string& cmd_name) {
     static const std::unordered_map<std::string_view, Command> look_up = {
@@ -28,7 +48,7 @@ namespace Shell {
     };
   }
 
-  ParsedInput read_input(const std::string& input) {
+  std::vector<std::string> parse_tokens(const std::string& input) {
     std::string curr_token;
     std::vector<std::string> tokens;
     char curr_quote_char = '\0'; // '\0', '\'', or '\"'
@@ -85,12 +105,37 @@ namespace Shell {
     }
     if (token_started) tokens.emplace_back(curr_token);
 
-    if (tokens.empty()) return {Command{Action::not_found, ""}, {}};
+    return tokens;
+  }
 
-    std::string command = tokens.front();
-    std::vector<std::string> args(tokens.begin() + 1, tokens.end());
+  void filter_args_and_extract_redirect_path_if_present(
+      const std::vector<std::string>& parsed_tokens,
+      std::vector<std::string>& args,
+      std::string& redirect_path
+  ) {
+    for (size_t i = 1; i < parsed_tokens.size(); ++i) {
+      if (parsed_tokens[i] == ">" || parsed_tokens[i] == "1>") {
+        if (i + 1 < parsed_tokens.size()) {
+          redirect_path = parsed_tokens[i + 1];
+          i++;
+        }
+        continue;
+      }
+      args.emplace_back(parsed_tokens[i]);
+    }
+  }
 
-    return {get_command(command), args};
+  ParsedInput read_input(const std::string& input) {
+    std::vector<std::string> parsed_tokens = parse_tokens(input);
+
+    if (parsed_tokens.empty()) return {Command{Action::not_found, ""}, {}};
+
+    std::vector<std::string> args;
+    std::string redirect_path = "";
+
+    filter_args_and_extract_redirect_path_if_present(parsed_tokens, args, redirect_path);
+
+    return {get_command(parsed_tokens.front()), args, redirect_path};
   }
 
   bool is_executable(const std::filesystem::path& p) {
@@ -145,12 +190,16 @@ namespace Shell {
     std::string cmd = args.front();
     Command c = get_command(cmd);
     
-    if (c.action == Action::not_found) std::cout << cmd << ": not found\n";
+    if (c.action == Action::not_found) std::cerr << cmd << ": not found\n";
     else if (c.action == Action::external_program) std::cout << cmd << " is " << c.cmd_name << "\n";
     else std::cout << cmd << " is a shell builtin\n";
   }
 
-  void exec_external_program(const std::string& executable, const std::vector<std::string>& args) {
+  void exec_external_program(
+      const std::string& executable,
+      const std::vector<std::string>& args,
+      const std::string& redirect_path
+  ) {
     pid_t pid = fork();
 
     if (pid == 0) {
@@ -162,6 +211,17 @@ namespace Shell {
       for (auto& a : args) c_args.push_back(const_cast<char*>(a.c_str()));
       c_args.push_back(nullptr);
 
+      if (!redirect_path.empty()) {
+        int fd = open(redirect_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd == -1) {
+          perror("open");
+          _exit(1);
+        }
+        dup2(fd, STDOUT_FILENO);
+        close(fd);
+      }
+
+      signal(SIGINT, SIG_DFL);
       execv(executable.c_str(), c_args.data());
 
       _exit(1);
@@ -200,10 +260,10 @@ namespace Shell {
       std::filesystem::current_path(clean_path, ec);
 
       if (ec) {
-        std::cout << "cd: " << path_given << ": Permission denied\n";
+        std::cerr << "cd: " << path_given << ": Permission denied\n";
       }
     } else {
-      std::cout << "cd: " << path_given << ": No such file or directory\n";
+      std::cerr << "cd: " << path_given << ": No such file or directory\n";
     }
   }
 } // namespace Shell
