@@ -1,8 +1,9 @@
 #pragma once
 
 #include <string>
-#include<vector>
-#include<filesystem>
+#include <vector>
+#include <filesystem>
+#include <unistd.h>
 
 namespace Shell {
 
@@ -24,16 +25,19 @@ namespace Shell {
   struct ParsedInput {
     Command cmd;
     std::vector<std::string> args;
-    std::string redirect_stdout_path="";
+    std::string stdout_path;
+    std::string stderr_path;
   };
 
   class Redirector {
-    int old_stdout;
-    int file_fd;
-
     public:
-      Redirector(const std::string& path);
+      Redirector(const std::string& path, int target_fd = STDOUT_FILENO);
       ~Redirector();
+
+    private:
+      int old_fd;
+      int file_fd;
+      int target_fd;
   };
 
   ParsedInput read_input(const std::string& input);
@@ -48,7 +52,8 @@ namespace Shell {
   void exec_external_program(
     const std::string& executable,
     const std::vector<std::string>& args,
-    const std::string& redirect_stdout_path
+    const std::string& stdout_path,
+    const std::string& stderr_path
   );
   void exec_pwd();
   void exec_cd(const std::vector<std::string>& args);

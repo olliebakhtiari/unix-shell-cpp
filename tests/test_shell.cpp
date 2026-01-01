@@ -136,20 +136,32 @@ TEST_CASE("read_input handles redirection parsing", "[read_input]") {
     auto parsed = Shell::read_input("echo hello > output.txt");
     REQUIRE(parsed.cmd.action == Shell::Action::echo);
     REQUIRE(parsed.args == std::vector<std::string>{"hello"});
-    REQUIRE(parsed.redirect_stdout_path == "output.txt");
+    REQUIRE(parsed.stdout_path == "output.txt");
   }
 
   SECTION("File descriptor 1> operator") {
     auto parsed = Shell::read_input("pwd 1> path.log");
     REQUIRE(parsed.cmd.action == Shell::Action::pwd);
     REQUIRE(parsed.args.empty());
-    REQUIRE(parsed.redirect_stdout_path == "path.log");
+    REQUIRE(parsed.stdout_path == "path.log");
   }
 
   SECTION("Redirection with multiple arguments") {
     auto parsed = Shell::read_input("echo arg1 arg2 > file.txt");
     REQUIRE(parsed.args == std::vector<std::string>{"arg1", "arg2"});
-    REQUIRE(parsed.redirect_stdout_path == "file.txt");
+    REQUIRE(parsed.stdout_path == "file.txt");
+  }
+  SECTION("File descriptor 2> operator") {
+    auto parsed = Shell::read_input("ls nonexistent 2> error.log");
+    REQUIRE(parsed.args == std::vector<std::string>{"nonexistent"});
+    REQUIRE(parsed.stdout_path == "");
+    REQUIRE(parsed.stderr_path == "error.log");
+  }
+
+  SECTION("Both 1> and 2> operators") {
+    auto parsed = Shell::read_input("ls folder > out.log 2> err.log");
+    REQUIRE(parsed.stdout_path == "out.log");
+    REQUIRE(parsed.stderr_path == "err.log");
   }
 }
 
@@ -201,6 +213,25 @@ TEST_CASE("exec_type for not found", "[exec_type]") {
   std::cerr.rdbuf(old_cerr);
 
   REQUIRE(ss.str() == "nonexistent: not found\n");
+}
+
+TEST_CASE("exec_type for not found with 2> redirection", "[exec_type][redirection]") {
+  std::string err_file = "err_type.txt";
+  std::filesystem::remove(err_file);
+
+  SECTION("Redirects 'not found' message to file") {
+    {
+      Shell::Redirector guard(err_file, STDERR_FILENO);
+      Shell::exec_type({"nonexistent"});
+    }
+
+    std::ifstream ifs(err_file);
+    std::string content;
+    std::getline(ifs, content);
+    REQUIRE(content == "nonexistent: not found");
+  }
+
+  std::filesystem::remove(err_file);
 }
 
 TEST_CASE("exec_pwd outputs current path", "[exec_pwd]") {
@@ -297,6 +328,26 @@ TEST_CASE("exec_cd handles tilde (~) expansion", "[exec_cd]") {
   std::filesystem::remove_all(fake_home);
 }
 
+TEST_CASE("exec_cd logic and stderr redirection", "[exec_cd][redirection]") {
+  std::string err_file = "err_cd.txt";
+  std::filesystem::remove(err_file);
+
+  SECTION("cd error goes to redirected stderr file") {
+    std::string fake = "non_existent_dir";
+    {
+      Shell::Redirector guard(err_file, STDERR_FILENO);
+      Shell::exec_cd({fake});
+    }
+
+    std::ifstream ifs(err_file);
+    std::string content;
+    std::getline(ifs, content);
+    REQUIRE(content == "cd: " + fake + ": No such file or directory");
+  }
+
+  std::filesystem::remove(err_file);
+}
+
 TEST_CASE("Redirection writes built-in output to file", "[redirection]") {
   std::string test_file = "test_output.txt";
 
@@ -351,6 +402,69 @@ TEST_CASE("Redirection does not capture stderr", "[redirection]") {
   std::filesystem::remove(test_file);
 }
 
-int main(int argc, char* argv[]) {
-  return Catch::Session().run(argc, argv);
+TEST_CASE("Standard Error redirection (2>) functional tests", "[redirection]") {
+  std::string out_file = "out.txt";
+  std::string err_file = "err.txt";
+  std::filesystem::remove(out_file);
+  std::filesystem::remove(err_file);
+
+  SECTION("2> captures stderr but leaves stdout on terminal") {
+    std::stringstream terminal_out;
+    auto old_cout = std::cout.rdbuf(terminal_out.rdbuf());
+
+    {
+      Shell::Redirector err_guard(err_file, STDERR_FILENO);
+      Shell::exec_echo({"hello", "world"});
+    }
+
+    std::cout.rdbuf(old_cout);
+
+    REQUIRE(terminal_out.str() == "hello world\n");
+
+    std::ifstream eifs(err_file);
+    REQUIRE(eifs.peek() == std::ifstream::traits_type::eof());
+  }
+
+SECTION("External program redirects stderr to file") {
+    Shell::exec_external_program("cat", {"nonexistent_file_123"}, "", err_file);
+
+    std::ifstream ifs(err_file);
+    std::string content;
+    std::getline(ifs, content);
+
+    if (content.empty()) {
+        std::cout << "\n[DEBUG] err.txt is empty! Check if redirection failed.\n";
+    } else {
+        std::cout << "\n[DEBUG] Captured: " << content << "\n";
+    }
+
+    REQUIRE(content.find("nonexistent_file_123") != std::string::npos);
+}
+
+  std::filesystem::remove(out_file);
+  std::filesystem::remove(err_file);
+}
+
+TEST_CASE("Simultaneous redirection (> and 2>)", "[redirection]") {
+  std::string out_file = "combined_out.txt";
+  std::string err_file = "combined_err.txt";
+  std::filesystem::remove(out_file);
+  std::filesystem::remove(err_file);
+
+  {
+    Shell::Redirector out_g(out_file, STDOUT_FILENO);
+    Shell::Redirector err_g(err_file, STDERR_FILENO);
+    Shell::exec_type({"echo"});
+  }
+
+  std::ifstream oifs(out_file);
+  std::string o_content;
+  std::getline(oifs, o_content);
+  REQUIRE(o_content == "echo is a shell builtin");
+
+  std::ifstream eifs(err_file);
+  REQUIRE(eifs.peek() == std::ifstream::traits_type::eof());
+
+  std::filesystem::remove(out_file);
+  std::filesystem::remove(err_file);
 }

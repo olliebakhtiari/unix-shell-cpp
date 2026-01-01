@@ -3,28 +3,32 @@
 #include <sstream>
 #include <unordered_map>
 #include <cstdlib>
-#include <unistd.h>
 #include <sys/wait.h>
 #include <fcntl.h>
 #include <csignal>
 
 namespace Shell {
 
-  Redirector::Redirector(const std::string& path) : old_stdout(-1), file_fd(-1) {
+  Redirector::Redirector(const std::string& path, int target_fd) 
+    : old_fd(-1), file_fd(-1), target_fd(target_fd) {
     if (path.empty()) return;
+
     file_fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (file_fd != -1) {
-      old_stdout = dup(STDOUT_FILENO);
-      dup2(file_fd, STDOUT_FILENO);
+      old_fd = dup(target_fd);
+      dup2(file_fd, target_fd);
     }
   }
 
   Redirector::~Redirector() {
-    if (old_stdout != -1) {
-      std::cout.flush();
-      dup2(old_stdout, STDOUT_FILENO);
-      close(old_stdout);
+    if (old_fd != -1) {
+      if (target_fd == STDOUT_FILENO) std::cout.flush();
+      else if (target_fd == STDERR_FILENO) std::cerr.flush();
+
+      dup2(old_fd, target_fd);
+      close(old_fd);
     }
+
     if (file_fd != -1) close(file_fd);
   }
 
@@ -111,12 +115,19 @@ namespace Shell {
   void filter_args_and_extract_redirect_path_if_present(
       const std::vector<std::string>& parsed_tokens,
       std::vector<std::string>& args,
-      std::string& redirect_path
+      std::string& stdout_path,
+      std::string& stderr_path
   ) {
     for (size_t i = 1; i < parsed_tokens.size(); ++i) {
       if (parsed_tokens[i] == ">" || parsed_tokens[i] == "1>") {
         if (i + 1 < parsed_tokens.size()) {
-          redirect_path = parsed_tokens[i + 1];
+          stdout_path = parsed_tokens[i + 1];
+          i++;
+        }
+        continue;
+      } else if (parsed_tokens[i] == "2>") {
+        if (i + 1 < parsed_tokens.size()) {
+          stderr_path = parsed_tokens[i + 1];
           i++;
         }
         continue;
@@ -131,11 +142,22 @@ namespace Shell {
     if (parsed_tokens.empty()) return {Command{Action::not_found, ""}, {}};
 
     std::vector<std::string> args;
-    std::string redirect_path = "";
+    std::string stdout_path = "";
+    std::string stderr_path = "";
 
-    filter_args_and_extract_redirect_path_if_present(parsed_tokens, args, redirect_path);
+    filter_args_and_extract_redirect_path_if_present(
+      parsed_tokens,
+      args,
+      stdout_path,
+      stderr_path
+    );
 
-    return {get_command(parsed_tokens.front()), args, redirect_path};
+    return {
+      get_command(parsed_tokens.front()),
+      args,
+      stdout_path,
+      stderr_path
+    };
   }
 
   bool is_executable(const std::filesystem::path& p) {
@@ -196,33 +218,29 @@ namespace Shell {
   }
 
   void exec_external_program(
-      const std::string& executable,
-      const std::vector<std::string>& args,
-      const std::string& redirect_path
+    const std::string& executable,
+    const std::vector<std::string>& args,
+    const std::string& stdout_path,
+    const std::string& stderr_path
   ) {
+    std::cout.flush();
+    std::cerr.flush();
+
     pid_t pid = fork();
 
     if (pid == 0) {
+      Redirector out_guard(stdout_path, STDOUT_FILENO);
+      Redirector err_guard(stderr_path, STDERR_FILENO);
+
       std::filesystem::path p(executable);
       std::string cmd_name = p.filename().string();
-
       std::vector<char*> c_args;
-      c_args.push_back(const_cast<char*>(cmd_name.c_str())); 
+      c_args.push_back(const_cast<char*>(cmd_name.c_str()));
       for (auto& a : args) c_args.push_back(const_cast<char*>(a.c_str()));
       c_args.push_back(nullptr);
 
-      if (!redirect_path.empty()) {
-        int fd = open(redirect_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd == -1) {
-          perror("open");
-          _exit(1);
-        }
-        dup2(fd, STDOUT_FILENO);
-        close(fd);
-      }
-
       signal(SIGINT, SIG_DFL);
-      execv(executable.c_str(), c_args.data());
+      execvp(executable.c_str(), c_args.data());
 
       _exit(1);
     } else if (pid > 0) {
