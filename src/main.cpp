@@ -49,6 +49,7 @@ int main() {
       }
 
       default: 
+        std::cout << "command not implemented\n";
         break;
     }
   }

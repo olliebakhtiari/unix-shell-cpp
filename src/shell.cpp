@@ -123,25 +123,27 @@ namespace Shell {
   void exec_pwd() {
     std::cout << std::filesystem::current_path().string() << "\n";
   }
-
+  
   void exec_cd(const std::vector<std::string>& args) {
-    if (args.empty()) return;
+    if (args.empty() || args.front().empty()) return;
 
     std::string path_given = args.front();
-    std::error_code ec;
 
-    if (path_given[0] == '/') {
-      std::filesystem::path new_path = std::filesystem::weakly_canonical(path_given, ec);
-      if (!ec && std::filesystem::exists(new_path) && std::filesystem::is_directory(new_path)) {
-        try {
-          std::filesystem::current_path(new_path, ec);
-          if (ec) std::cout << "error\n";
-        } catch (std::filesystem::filesystem_error& e) {
-          std::cout << "Error" << "\n";
-        }
-      } else {
-        std::cout << "cd: " << path_given << ": No such file or directory\n";
+    std::filesystem::path target_path = path_given.front() == '/'
+      ? std::filesystem::path(path_given)
+      : std::filesystem::current_path() / path_given;
+
+    std::error_code ec;
+    std::filesystem::path clean_path = std::filesystem::weakly_canonical(target_path, ec);
+
+    if (!ec && std::filesystem::exists(clean_path) && std::filesystem::is_directory(clean_path)) {
+      std::filesystem::current_path(clean_path, ec);
+
+      if (ec) {
+        std::cout << "cd: " << path_given << ": Permission denied\n";
       }
+    } else {
+      std::cout << "cd: " << path_given << ": No such file or directory\n";
     }
   }
 } // namespace Shell
