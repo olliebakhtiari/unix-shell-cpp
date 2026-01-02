@@ -22,16 +22,22 @@ namespace Shell {
     std::string cmd_name;
   };
 
+  struct Redirection {
+    std::string path;
+    int file_descriptor;
+    bool should_append=false;
+  };
+
   struct ParsedInput {
     Command cmd;
     std::vector<std::string> args;
-    std::string stdout_path;
-    std::string stderr_path;
+    Redirection stdout;
+    Redirection stderr;
   };
 
   class Redirector {
     public:
-      Redirector(const std::string& path, int target_fd = STDOUT_FILENO);
+      Redirector(Redirection r);
       ~Redirector();
 
     private:
@@ -40,22 +46,30 @@ namespace Shell {
       int target_fd;
   };
 
+  // read
   ParsedInput read_input(const std::string& input);
-  std::vector<std::string> parse_tokens(const std::string& input);
   Command get_command(const std::string& cmd_name);
-
+  std::vector<std::string> parse_tokens(const std::string& input);
+  void filter_args_and_extract_redirection(
+    const std::vector<std::string>& parsed_tokens,
+    std::vector<std::string>& args,
+    Redirection& stdout,
+    Redirection& stderr 
+  );
   std::string search_for_executable_on_path(const std::string& file_name);
   bool is_executable(const std::filesystem::path& p);
 
+  // execute
   void exec_type(const std::vector<std::string>& args);
   void exec_echo(const std::vector<std::string>& args);
   void exec_external_program(
     const std::string& executable,
     const std::vector<std::string>& args,
-    const std::string& stdout_path,
-    const std::string& stderr_path
+    const Redirection& stdout,
+    const Redirection& stderr 
   );
   void exec_pwd();
   void exec_cd(const std::vector<std::string>& args);
+
 
 }; // namespace Shell

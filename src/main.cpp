@@ -27,15 +27,15 @@ int main() {
       }
 
       case Shell::Action::echo: {
-        Shell::Redirector out_guard(parsed_input.stdout_path);
-        Shell::Redirector err_guard(parsed_input.stderr_path, STDERR_FILENO);
+        Shell::Redirector out_guard(parsed_input.stdout);
+        Shell::Redirector err_guard(parsed_input.stderr);
         Shell::exec_echo(parsed_input.args);
         break;
       }
 
       case Shell::Action::type: {
-        Shell::Redirector out_guard(parsed_input.stdout_path);
-        Shell::Redirector err_guard(parsed_input.stderr_path, STDERR_FILENO);
+        Shell::Redirector out_guard(parsed_input.stdout);
+        Shell::Redirector err_guard(parsed_input.stderr);
         Shell::exec_type(parsed_input.args);
         break;
       }
@@ -44,15 +44,15 @@ int main() {
         Shell::exec_external_program(
           parsed_input.cmd.cmd_name,
           parsed_input.args,
-          parsed_input.stdout_path,
-          parsed_input.stderr_path
+          parsed_input.stdout,
+          parsed_input.stderr
         );
         break;
       }
 
       case Shell::Action::pwd: {
-        Shell::Redirector out_guard(parsed_input.stdout_path);
-        Shell::Redirector err_guard(parsed_input.stderr_path, STDERR_FILENO);
+        Shell::Redirector out_guard(parsed_input.stdout);
+        Shell::Redirector err_guard(parsed_input.stderr);
         Shell::exec_pwd();
         break;
       }

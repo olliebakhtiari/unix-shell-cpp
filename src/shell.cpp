@@ -9,16 +9,21 @@
 
 namespace Shell {
 
-  Redirector::Redirector(const std::string& path, int target_fd) 
-    : old_fd(-1), file_fd(-1), target_fd(target_fd) {
-    if (path.empty()) return;
+  Redirector::Redirector(Redirection r) 
+    : old_fd(-1), file_fd(-1), target_fd(r.file_descriptor) {
+      if (r.path.empty()) return;
 
-    file_fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (file_fd != -1) {
-      old_fd = dup(target_fd);
-      dup2(file_fd, target_fd);
+      if (target_fd == STDOUT_FILENO) std::cout.flush();
+      else if (target_fd == STDERR_FILENO) std::cerr.flush();
+
+      int flags = O_WRONLY | O_CREAT | (r.should_append ? O_APPEND : O_TRUNC);
+
+      file_fd = open(r.path.c_str(), flags, 0644);
+      if (file_fd != -1) {
+        old_fd = dup(target_fd);
+        dup2(file_fd, target_fd);
+      }
     }
-  }
 
   Redirector::~Redirector() {
     if (old_fd != -1) {
@@ -29,7 +34,9 @@ namespace Shell {
       close(old_fd);
     }
 
-    if (file_fd != -1) close(file_fd);
+    if (file_fd != -1) {
+      close(file_fd);
+    }
   }
 
   Command get_command(const std::string& cmd_name) {
@@ -112,22 +119,30 @@ namespace Shell {
     return tokens;
   }
 
-  void filter_args_and_extract_redirect_path_if_present(
-      const std::vector<std::string>& parsed_tokens,
-      std::vector<std::string>& args,
-      std::string& stdout_path,
-      std::string& stderr_path
+  void filter_args_and_extract_redirection(
+    const std::vector<std::string>& parsed_tokens,
+    std::vector<std::string>& args,
+    Redirection& stdout,
+    Redirection& stderr 
   ) {
     for (size_t i = 1; i < parsed_tokens.size(); ++i) {
-      if (parsed_tokens[i] == ">" || parsed_tokens[i] == "1>") {
+      if (parsed_tokens[i] == ">>" || parsed_tokens[i] == "1>>") {
         if (i + 1 < parsed_tokens.size()) {
-          stdout_path = parsed_tokens[i + 1];
+          stdout.path = parsed_tokens[i + 1];
+          stdout.should_append = true;
+          i++;
+        }
+        continue;
+      } else if (parsed_tokens[i] == ">" || parsed_tokens[i] == "1>") {
+        if (i + 1 < parsed_tokens.size()) {
+          stdout.path = parsed_tokens[i + 1];
+          stdout.should_append = false;
           i++;
         }
         continue;
       } else if (parsed_tokens[i] == "2>") {
         if (i + 1 < parsed_tokens.size()) {
-          stderr_path = parsed_tokens[i + 1];
+          stderr.path = parsed_tokens[i + 1];
           i++;
         }
         continue;
@@ -142,21 +157,21 @@ namespace Shell {
     if (parsed_tokens.empty()) return {Command{Action::not_found, ""}, {}};
 
     std::vector<std::string> args;
-    std::string stdout_path = "";
-    std::string stderr_path = "";
+    Redirection stdout{"", STDOUT_FILENO};
+    Redirection stderr{"", STDERR_FILENO};
 
-    filter_args_and_extract_redirect_path_if_present(
+    filter_args_and_extract_redirection(
       parsed_tokens,
       args,
-      stdout_path,
-      stderr_path
+      stdout,
+      stderr 
     );
 
     return {
       get_command(parsed_tokens.front()),
       args,
-      stdout_path,
-      stderr_path
+      stdout,
+      stderr 
     };
   }
 
@@ -220,8 +235,8 @@ namespace Shell {
   void exec_external_program(
     const std::string& executable,
     const std::vector<std::string>& args,
-    const std::string& stdout_path,
-    const std::string& stderr_path
+    const Redirection& stdout,
+    const Redirection& stderr 
   ) {
     std::cout.flush();
     std::cerr.flush();
@@ -229,8 +244,8 @@ namespace Shell {
     pid_t pid = fork();
 
     if (pid == 0) {
-      Redirector out_guard(stdout_path, STDOUT_FILENO);
-      Redirector err_guard(stderr_path, STDERR_FILENO);
+      Redirector out_guard(stdout);
+      Redirector err_guard(stderr);
 
       std::filesystem::path p(executable);
       std::string cmd_name = p.filename().string();
