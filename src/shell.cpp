@@ -120,34 +120,34 @@ namespace Shell {
   }
 
   void filter_args_and_extract_redirection(
-    const std::vector<std::string>& parsed_tokens,
+    const std::vector<std::string>& tokens,
     std::vector<std::string>& args,
     Redirection& stdout,
     Redirection& stderr 
   ) {
-    for (size_t i = 1; i < parsed_tokens.size(); ++i) {
-      if (parsed_tokens[i] == ">>" || parsed_tokens[i] == "1>>") {
-        if (i + 1 < parsed_tokens.size()) {
-          stdout.path = parsed_tokens[i + 1];
-          stdout.should_append = true;
-          i++;
-        }
-        continue;
-      } else if (parsed_tokens[i] == ">" || parsed_tokens[i] == "1>") {
-        if (i + 1 < parsed_tokens.size()) {
-          stdout.path = parsed_tokens[i + 1];
-          stdout.should_append = false;
-          i++;
-        }
-        continue;
-      } else if (parsed_tokens[i] == "2>") {
-        if (i + 1 < parsed_tokens.size()) {
-          stderr.path = parsed_tokens[i + 1];
-          i++;
-        }
-        continue;
+    for (size_t i = 1; i < tokens.size(); ++i) {
+      const std::string& t = tokens[i];
+      Redirection* target = nullptr;
+
+      if (t == ">" || t == "1>" ) { 
+        target = &stdout;
+        target->should_append = false;
+      } else if (t == ">>" || t == "1>>") { 
+        target = &stdout; 
+        target->should_append = true; 
+      } else if (t == "2>") { 
+        target = &stderr;
+        target->should_append = false; 
+      } else if (t == "2>>") { 
+        target = &stderr; 
+        target->should_append = true; 
       }
-      args.emplace_back(parsed_tokens[i]);
+
+      if (target && i + 1 < tokens.size()) {
+        target->path = tokens[++i];
+      } else if (!target) {
+        args.push_back(t);
+      }
     }
   }
 

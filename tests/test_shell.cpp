@@ -522,3 +522,28 @@ TEST_CASE("Simultaneous redirection (> and 2>)", "[redirection]") {
   std::filesystem::remove(out_file);
   std::filesystem::remove(err_file);
 }
+
+TEST_CASE("Standard Error append (2>>) functional tests", "[redirection]") {
+  std::string err_file = "err_append.txt";
+  std::filesystem::remove(err_file);
+
+  SECTION("2>> appends multiple errors to file") {
+    {
+      Shell::Redirector guard({err_file, STDERR_FILENO, true});
+      std::cerr << "First Error\n";
+    }
+    {
+      Shell::Redirector guard({err_file, STDERR_FILENO, true});
+      std::cerr << "Second Error\n";
+    }
+
+    std::ifstream ifs(err_file);
+    std::string line1, line2;
+    std::getline(ifs, line1);
+    std::getline(ifs, line2);
+    REQUIRE(line1 == "First Error");
+    REQUIRE(line2 == "Second Error");
+  }
+
+  std::filesystem::remove(err_file);
+}
