@@ -16,14 +16,17 @@ file(GLOB_RECURSE SOURCE_FILES src/*.cpp src/*.hpp)
 add_executable(shell ${SOURCE_FILES})
 
 target_link_libraries(shell PRIVATE
-    readline
+  readline
 )
 
 file(GLOB_RECURSE TEST_FILES tests/*.cpp)
 
 add_executable(tests ${TEST_FILES} src/shell.cpp)
 
-target_link_libraries(tests PRIVATE Catch2::Catch2WithMain)
+target_link_libraries(tests PRIVATE 
+  Catch2::Catch2WithMain
+  readline
+)
 
 enable_testing()
 

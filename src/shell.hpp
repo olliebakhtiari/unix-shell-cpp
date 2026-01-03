@@ -4,6 +4,9 @@
 #include <vector>
 #include <filesystem>
 #include <unistd.h>
+#include <csignal>
+#include <readline/readline.h>
+#include <readline/history.h>
 
 namespace Shell {
 
@@ -71,5 +74,8 @@ namespace Shell {
   void exec_pwd();
   void exec_cd(const std::vector<std::string>& args);
 
+  // autocompletion
+  char* builtin_completion_generator(const char* text, int state);
+  char** builtin_completion(const char* text, int start, int /*end*/);
 
 }; // namespace Shell

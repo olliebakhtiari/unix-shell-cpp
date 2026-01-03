@@ -1,6 +1,5 @@
 #include "shell.hpp"
 #include <iostream>
-#include <csignal>
 
 int main() {
   // Flush after every std::cout / std:cerr
@@ -9,13 +8,23 @@ int main() {
 
   signal(SIGINT, SIG_IGN);
 
-  std::string input;
+  rl_attempted_completion_function = Shell::builtin_completion;
+  rl_completion_append_character = ' ';
 
   while (1) {
-    std::cout << "$ ";
-    
-    std::getline(std::cin, input);
+    char* line = readline("$ ");
+    if (!line) {
+      std::cout << "\n";
+      break;
+    }
+
+    if (*line) add_history(line);
+
+    std::string input(line);
+    free(line);
+
     if (input.empty()) continue;
+
     Shell::ParsedInput parsed_input = Shell::read_input(input);
 
     if (parsed_input.cmd.action == Shell::Action::exit) return 0;

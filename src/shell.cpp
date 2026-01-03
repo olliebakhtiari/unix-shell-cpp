@@ -1,11 +1,11 @@
 #include "shell.hpp"
+#include "shell.hpp"
 #include <iostream>
 #include <sstream>
 #include <unordered_map>
 #include <cstdlib>
 #include <sys/wait.h>
 #include <fcntl.h>
-#include <csignal>
 
 namespace Shell {
 
@@ -299,4 +299,29 @@ namespace Shell {
       std::cerr << "cd: " << path_given << ": No such file or directory\n";
     }
   }
+
+  char* builtin_completion_generator(const char* text, int state) {
+    static size_t index;
+    static const char* builtins[] = {"echo", "exit", nullptr};
+
+    if (state == 0) index = 0;
+
+    while (builtins[index]) {
+      const char* name = builtins[index++];
+      if (strncmp(name, text, strlen(text)) == 0) {
+        return strdup(name);
+      }
+    }
+
+    return nullptr;
+  }
+
+  char** builtin_completion(const char* text, int start, int /*end*/) {
+    if (start != 0) {
+      return nullptr;
+    }
+
+    return rl_completion_matches(text, builtin_completion_generator);
+  }
+
 } // namespace Shell
