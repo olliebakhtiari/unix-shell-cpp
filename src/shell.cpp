@@ -56,7 +56,7 @@ namespace Shell {
 
     return Command{
       executable.empty() ? Action::not_found : Action::external_program, 
-      executable.empty() ? cmd_name : executable
+        executable.empty() ? cmd_name : executable
     };
   }
 
@@ -101,7 +101,7 @@ namespace Shell {
           token_started = true;
         }
 
-      // handle whitespace
+        // handle whitespace
       } else if (std::isspace(static_cast<unsigned char>(input[i])) && curr_quote_char == '\0') {
         if (token_started) {
           tokens.emplace_back(curr_token);
@@ -109,7 +109,7 @@ namespace Shell {
           token_started = false;
         }
 
-      // handle all other characters
+        // handle all other characters
       } else {
         curr_token += input[i];
         token_started = true;
@@ -121,11 +121,11 @@ namespace Shell {
   }
 
   void filter_args_and_extract_redirection(
-    const std::vector<std::string>& tokens,
-    std::vector<std::string>& args,
-    Redirection& stdout,
-    Redirection& stderr 
-  ) {
+      const std::vector<std::string>& tokens,
+      std::vector<std::string>& args,
+      Redirection& stdout,
+      Redirection& stderr 
+      ) {
     for (size_t i = 1; i < tokens.size(); ++i) {
       const std::string& t = tokens[i];
       Redirection* target = nullptr;
@@ -153,27 +153,37 @@ namespace Shell {
   }
 
   ParsedInput read_input(const std::string& input) {
-    std::vector<std::string> parsed_tokens = parse_tokens(input);
+    std::vector<std::string> all_tokens = parse_tokens(input);
+    ParsedInput result;
 
-    if (parsed_tokens.empty()) return {Command{Action::not_found, ""}, {}};
+    if (all_tokens.empty()) return result;
 
-    std::vector<std::string> args;
-    Redirection stdout{"", STDOUT_FILENO};
-    Redirection stderr{"", STDERR_FILENO};
+    std::vector<std::vector<std::string>> split_stages;
+    std::vector<std::string> current_stage_tokens;
 
-    filter_args_and_extract_redirection(
-      parsed_tokens,
-      args,
-      stdout,
-      stderr 
-    );
+    for (const auto& token : all_tokens) {
+      if (token == "|") {
+        split_stages.push_back(current_stage_tokens);
+        current_stage_tokens.clear();
+        result.is_pipeline = true;
+      } else {
+        current_stage_tokens.push_back(token);
+      }
+    }
+    split_stages.push_back(current_stage_tokens);
 
-    return {
-      get_command(parsed_tokens.front()),
-      args,
-      stdout,
-      stderr 
-    };
+    for (auto& tokens : split_stages) {
+      if (tokens.empty()) continue;
+
+      PipeStage stage;
+      stage.cmd = get_command(tokens[0]);
+      stage.stdout_redirection = {"", STDOUT_FILENO};
+      stage.stderr_redirection = {"", STDERR_FILENO};
+
+      filter_args_and_extract_redirection(tokens, stage.args, stage.stdout_redirection, stage.stderr_redirection);
+      result.stages.push_back(stage);
+    }
+    return result;
   }
 
   bool is_executable(const std::filesystem::path& p) {
@@ -188,8 +198,8 @@ namespace Shell {
 
     auto perms = status.permissions();
     return (perms & (std::filesystem::perms::owner_exec | 
-                     std::filesystem::perms::group_exec | 
-                     std::filesystem::perms::others_exec)) != std::filesystem::perms::none;
+          std::filesystem::perms::group_exec | 
+          std::filesystem::perms::others_exec)) != std::filesystem::perms::none;
   }
 
   std::string search_for_executable_on_path(const std::string& file_name) {
@@ -227,18 +237,18 @@ namespace Shell {
 
     std::string cmd = args.front();
     Command c = get_command(cmd);
-    
+
     if (c.action == Action::not_found) std::cerr << cmd << ": not found\n";
     else if (c.action == Action::external_program) std::cout << cmd << " is " << c.cmd_name << "\n";
     else std::cout << cmd << " is a shell builtin\n";
   }
 
   void exec_external_program(
-    const std::string& executable,
-    const std::vector<std::string>& args,
-    const Redirection& stdout,
-    const Redirection& stderr 
-  ) {
+      const std::string& executable,
+      const std::vector<std::string>& args,
+      const Redirection& stdout,
+      const Redirection& stderr 
+      ) {
     std::cout.flush();
     std::cerr.flush();
 
@@ -268,7 +278,7 @@ namespace Shell {
   void exec_pwd() {
     std::cout << std::filesystem::current_path().string() << "\n";
   }
-  
+
   void exec_cd(const std::vector<std::string>& args) {
     if (args.empty()) return exec_cd({"~"});
     if (args.front().empty()) return;
@@ -301,7 +311,74 @@ namespace Shell {
     }
   }
 
-  char* builtin_completion_generator(const char* text, int state) {
+  void exec_pipeline(const ParsedInput& input) {
+    if (input.stages.size() < 2) return;
+
+    auto exec_stage = [&](const PipeStage& stage) {
+      Redirector out_guard(stage.stdout_redirection);
+      Redirector err_guard(stage.stderr_redirection);
+
+      switch (stage.cmd.action) {
+        case Action::echo:
+          exec_echo(stage.args);
+          _exit(0);
+        case Action::pwd:
+          exec_pwd();
+          _exit(0);
+        case Action::type:
+          exec_type(stage.args);
+          _exit(0);
+        case Action::cd:
+          exec_cd(stage.args);
+          _exit(0);
+        case Action::external_program: {
+          std::vector<char*> argv;
+          argv.push_back(const_cast<char*>(stage.cmd.cmd_name.c_str()));
+          for (const auto& arg : stage.args) {
+            argv.push_back(const_cast<char*>(arg.c_str()));
+          }
+          argv.push_back(nullptr);
+
+          execvp(argv[0], argv.data());
+          perror("execvp");
+          _exit(1);
+       }
+        default:
+          std::cerr << stage.cmd.cmd_name << ": command not found\n";
+          _exit(1);
+      }
+    };
+
+    int pipefd[2];
+    if (pipe(pipefd) == -1) {
+      perror("pipe");
+      return;
+    }
+
+    pid_t pid1 = fork();
+    if (pid1 == 0) {
+      close(pipefd[0]);
+      dup2(pipefd[1], STDOUT_FILENO);
+      close(pipefd[1]);
+      exec_stage(input.stages[0]);
+    }
+
+    pid_t pid2 = fork();
+    if (pid2 == 0) {
+      close(pipefd[1]);
+      dup2(pipefd[0], STDIN_FILENO);
+      close(pipefd[0]);
+      exec_stage(input.stages[1]);
+    }
+
+    close(pipefd[0]);
+    close(pipefd[1]);
+
+    waitpid(pid1, nullptr, 0);
+    waitpid(pid2, nullptr, 0);
+  }
+
+  char* autocompletion_generator(const char* text, int state) {
     static size_t builtin_index;
     static std::vector<std::string> matches;
     static size_t match_index;
@@ -349,12 +426,12 @@ namespace Shell {
     return nullptr;
   }
 
-  char** builtin_completion(const char* text, int start, int /*end*/) {
+  char** autocompletion(const char* text, int start, int /*end*/) {
     if (start != 0) {
       return nullptr;
     }
 
-    return rl_completion_matches(text, builtin_completion_generator);
+    return rl_completion_matches(text, autocompletion_generator);
   }
 
 } // namespace Shell

@@ -8,7 +8,7 @@ int main() {
 
   signal(SIGINT, SIG_IGN);
 
-  rl_attempted_completion_function = Shell::builtin_completion;
+  rl_attempted_completion_function = Shell::autocompletion;
   rl_completion_append_character = ' ';
 
   while (1) {
@@ -27,47 +27,56 @@ int main() {
 
     Shell::ParsedInput parsed_input = Shell::read_input(input);
 
-    if (parsed_input.cmd.action == Shell::Action::exit) return 0;
+    if (parsed_input.is_pipeline) {
+      Shell::exec_pipeline(parsed_input);
+      continue;
+    }
 
-    switch (parsed_input.cmd.action) {
+    if (parsed_input.stages.empty()) continue;
+
+    const auto& stage = parsed_input.stages[0];
+
+    if (stage.cmd.action == Shell::Action::exit) return 0;
+
+    switch (stage.cmd.action) {
       case Shell::Action::not_found: {
-        std::cerr << parsed_input.cmd.cmd_name << ": command not found\n";
+        std::cerr << stage.cmd.cmd_name << ": command not found\n";
         break;
       }
 
       case Shell::Action::echo: {
-        Shell::Redirector out_guard(parsed_input.stdout);
-        Shell::Redirector err_guard(parsed_input.stderr);
-        Shell::exec_echo(parsed_input.args);
+        Shell::Redirector out_guard(stage.stdout_redirection);
+        Shell::Redirector err_guard(stage.stderr_redirection);
+        Shell::exec_echo(stage.args);
         break;
       }
 
       case Shell::Action::type: {
-        Shell::Redirector out_guard(parsed_input.stdout);
-        Shell::Redirector err_guard(parsed_input.stderr);
-        Shell::exec_type(parsed_input.args);
+        Shell::Redirector out_guard(stage.stdout_redirection);
+        Shell::Redirector err_guard(stage.stderr_redirection);
+        Shell::exec_type(stage.args);
         break;
       }
 
       case Shell::Action::external_program: {
         Shell::exec_external_program(
-          parsed_input.cmd.cmd_name,
-          parsed_input.args,
-          parsed_input.stdout,
-          parsed_input.stderr
+          stage.cmd.cmd_name,
+          stage.args,
+          stage.stdout_redirection,
+          stage.stderr_redirection
         );
         break;
       }
 
       case Shell::Action::pwd: {
-        Shell::Redirector out_guard(parsed_input.stdout);
-        Shell::Redirector err_guard(parsed_input.stderr);
+        Shell::Redirector out_guard(stage.stdout_redirection);
+        Shell::Redirector err_guard(stage.stderr_redirection);
         Shell::exec_pwd();
         break;
       }
-      
+
       case Shell::Action::cd: {
-        Shell::exec_cd(parsed_input.args);
+        Shell::exec_cd(stage.args);
         break;
       }
 

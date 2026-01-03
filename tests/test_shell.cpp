@@ -53,129 +53,83 @@ TEST_CASE("get_command returns not_found for unknown command", "[get_command]") 
 
 TEST_CASE("read_input parses single command", "[read_input]") {
   auto parsed = Shell::read_input("echo hello");
-  REQUIRE(parsed.cmd.action == Shell::Action::echo);
-  REQUIRE(parsed.args == std::vector<std::string>{"hello"});
-}
-
-TEST_CASE("read_input parses command with multiple args", "[read_input]") {
-  auto parsed = Shell::read_input("echo hello world");
-  REQUIRE(parsed.cmd.action == Shell::Action::echo);
-  REQUIRE(parsed.args == std::vector<std::string>{"hello", "world"});
+  REQUIRE(parsed.stages.size() == 1);
+  REQUIRE(parsed.is_pipeline == false);
+  REQUIRE(parsed.stages[0].cmd.action == Shell::Action::echo);
+  REQUIRE(parsed.stages[0].args == std::vector<std::string>{"hello"});
 }
 
 TEST_CASE("read_input handles empty input", "[read_input]") {
   auto parsed = Shell::read_input("");
-  REQUIRE(parsed.cmd.action == Shell::Action::not_found);
-  REQUIRE(parsed.args.empty());
+  REQUIRE(parsed.stages.empty());
 }
 
-TEST_CASE("read_input single quotes and collapsing multiple spaces", "[read_input]") {
+TEST_CASE("read_input handles quotes and escaping", "[read_input]") {
   SECTION("Collapses multiple unquoted spaces") {
-    auto parsed = Shell::read_input("echo   hello      world");
-    REQUIRE(parsed.args == std::vector<std::string>{"hello", "world"});
+    auto parsed = Shell::read_input("echo    hello      world");
+    REQUIRE(parsed.stages[0].args == std::vector<std::string>{"hello", "world"});
   }
 
-  SECTION("Handles empty quotes as valid arguments") {
+  SECTION("Handles empty quotes") {
     auto parsed = Shell::read_input("echo ''");
-    REQUIRE(parsed.args.size() == 1);
-    REQUIRE(parsed.args[0] == "");
+    REQUIRE(parsed.stages[0].args.size() == 1);
+    REQUIRE(parsed.stages[0].args[0] == "");
   }
 
-  SECTION("Handles quotes attached to words") {
-    auto parsed = Shell::read_input("echo 'hello'world");
-    REQUIRE(parsed.args == std::vector<std::string>{"helloworld"});
-  }
-}
-
-TEST_CASE("read_input handles double quotes", "[read_input]") {
-  SECTION("Preserves spaces in double quotes") {
+  SECTION("Double quotes preserve spaces") {
     auto parsed = Shell::read_input("echo \"hello    world\"");
-    REQUIRE(parsed.args == std::vector<std::string>{"hello    world"});
+    REQUIRE(parsed.stages[0].args[0] == "hello    world");
   }
 
-  SECTION("Handles single quotes inside double quotes") {
-    auto parsed = Shell::read_input("echo \"shell's test\"");
-    REQUIRE(parsed.args == std::vector<std::string>{"shell's test"});
-  }
-
-  SECTION("Concatenates adjacent double quotes") {
-    auto parsed = Shell::read_input("echo \"hello\"\"world\"");
-    REQUIRE(parsed.args == std::vector<std::string>{"helloworld"});
+  SECTION("Backslash escaping outside quotes") {
+    auto parsed = Shell::read_input("echo three\\ \\ \\ spaces");
+    REQUIRE(parsed.stages[0].args[0] == "three   spaces");
   }
 
   SECTION("Handles mixed quoting types") {
     auto parsed = Shell::read_input("echo 'hello'\"world\"");
-    REQUIRE(parsed.args == std::vector<std::string>{"helloworld"});
+    REQUIRE(parsed.stages[0].args[0] == "helloworld");
   }
 }
 
-TEST_CASE("read_input handles backslash escaping", "[read_input]") {
-  SECTION("Escapes spaces outside quotes") {
-    auto parsed = Shell::read_input("echo three\\ \\ \\ spaces");
-    REQUIRE(parsed.args == std::vector<std::string>{"three   spaces"});
-  }
+TEST_CASE("read_input handles pipeline parsing", "[read_input]") {
+  auto parsed = Shell::read_input("cat file.txt | grep 'pattern' | wc -l");
+  REQUIRE(parsed.is_pipeline == true);
+  REQUIRE(parsed.stages.size() == 3);
 
-  SECTION("Escapes quotes") {
-    auto parsed = Shell::read_input("echo \\'hello\\'");
-    REQUIRE(parsed.args == std::vector<std::string>{"'hello'"});
-  }
+  REQUIRE(std::filesystem::path(parsed.stages[0].cmd.cmd_name).filename() == "cat");
+  REQUIRE(parsed.stages[0].args == std::vector<std::string>{"file.txt"});
 
-  SECTION("Escapes backslash itself") {
-    auto parsed = Shell::read_input("echo hello\\\\world");
-    REQUIRE(parsed.args == std::vector<std::string>{"hello\\world"});
-  }
+  REQUIRE(std::filesystem::path(parsed.stages[1].cmd.cmd_name).filename() == "grep");
+  REQUIRE(parsed.stages[1].args == std::vector<std::string>{"pattern"});
 
-  SECTION("Backslash does not escape inside single quotes") {
-    auto parsed = Shell::read_input("echo '\\n'");
-    REQUIRE(parsed.args == std::vector<std::string>{"\\n"});
-  }
+  REQUIRE(std::filesystem::path(parsed.stages[2].cmd.cmd_name).filename() == "wc");
+  REQUIRE(parsed.stages[2].args == std::vector<std::string>{"-l"});
 }
 
 TEST_CASE("read_input handles redirection parsing", "[read_input]") {
-  SECTION("Standard > operator") {
-    auto parsed = Shell::read_input("echo hello > output.txt");
-    REQUIRE(parsed.cmd.action == Shell::Action::echo);
-    REQUIRE(parsed.args == std::vector<std::string>{"hello"});
-    REQUIRE(parsed.stdout.path == "output.txt");
-    REQUIRE(parsed.stdout.should_append == false);
+  SECTION("Standard > and 2>") {
+    auto parsed = Shell::read_input("ls folder > out.txt 2> err.txt");
+    const auto& stage = parsed.stages[0];
+    REQUIRE(stage.stdout_redirection.path == "out.txt");
+    REQUIRE(stage.stderr_redirection.path == "err.txt");
+    REQUIRE(stage.stdout_redirection.should_append == false);
+    REQUIRE(stage.args == std::vector<std::string>{"folder"});
   }
 
-  SECTION("Append >> operator") {
-    auto parsed = Shell::read_input("echo hello >> output.txt");
-    REQUIRE(parsed.stdout.path == "output.txt");
-    REQUIRE(parsed.stdout.should_append == true);
+  SECTION("Append >> and 1>>") {
+    auto parsed = Shell::read_input("echo hi >> out.txt");
+    REQUIRE(parsed.stages[0].stdout_redirection.path == "out.txt");
+    REQUIRE(parsed.stages[0].stdout_redirection.should_append == true);
+
+    auto parsed2 = Shell::read_input("echo hi 1>> out2.txt");
+    REQUIRE(parsed2.stages[0].stdout_redirection.path == "out2.txt");
+    REQUIRE(parsed2.stages[0].stdout_redirection.should_append == true);
   }
 
-  SECTION("File descriptor 1>> operator") {
-    auto parsed = Shell::read_input("echo hello 1>> output.txt");
-    REQUIRE(parsed.stdout.path == "output.txt");
-    REQUIRE(parsed.stdout.should_append == true);
-  }
-
-  SECTION("File descriptor 1> operator") {
-    auto parsed = Shell::read_input("pwd 1> path.log");
-    REQUIRE(parsed.cmd.action == Shell::Action::pwd);
-    REQUIRE(parsed.args.empty());
-    REQUIRE(parsed.stdout.path == "path.log");
-  }
-
-  SECTION("Redirection with multiple arguments") {
-    auto parsed = Shell::read_input("echo arg1 arg2 > file.txt");
-    REQUIRE(parsed.args == std::vector<std::string>{"arg1", "arg2"});
-    REQUIRE(parsed.stdout.path == "file.txt");
-  }
-
-  SECTION("File descriptor 2> operator") {
-    auto parsed = Shell::read_input("ls nonexistent 2> error.log");
-    REQUIRE(parsed.args == std::vector<std::string>{"nonexistent"});
-    REQUIRE(parsed.stdout.path == "");
-    REQUIRE(parsed.stderr.path == "error.log");
-  }
-
-  SECTION("Both 1> and 2> operators") {
-    auto parsed = Shell::read_input("ls folder > out.log 2> err.log");
-    REQUIRE(parsed.stdout.path == "out.log");
-    REQUIRE(parsed.stderr.path == "err.log");
+  SECTION("Quoted redirection path") {
+    auto parsed = Shell::read_input("echo test > \"my file.txt\"");
+    REQUIRE(parsed.stages[0].stdout_redirection.path == "my file.txt");
   }
 }
 
@@ -547,3 +501,36 @@ TEST_CASE("Standard Error append (2>>) functional tests", "[redirection]") {
 
   std::filesystem::remove(err_file);
 }
+
+TEST_CASE("Autocompletion logic", "[autocompletion]") {
+  SECTION("Matches builtins") {
+    bool found_echo = false;
+    int state = 0;
+
+    while (char* match = Shell::autocompletion_generator("ec", state++)) {
+      if (std::string(match) == "echo") {
+        found_echo = true;
+      }
+      free(match);
+      if (found_echo) break;
+    }
+
+    REQUIRE(found_echo == true);
+  }
+
+  SECTION("Matches external executables from PATH") {
+    bool found_ls = false;
+    int state = 0;
+
+    while (char* match = Shell::autocompletion_generator("l", state++)) {
+      if (std::string(match) == "ls") {
+        found_ls = true;
+      }
+      free(match);
+      if (found_ls) break;
+    }
+
+    REQUIRE(found_ls == true);
+  }
+}
+

@@ -31,11 +31,16 @@ namespace Shell {
     bool should_append=false;
   };
 
-  struct ParsedInput {
+  struct PipeStage {
     Command cmd;
     std::vector<std::string> args;
-    Redirection stdout;
-    Redirection stderr;
+    Redirection stdout_redirection;
+    Redirection stderr_redirection;
+  };
+
+  struct ParsedInput {
+    std::vector<PipeStage> stages;
+    bool is_pipeline = false;
   };
 
   class Redirector {
@@ -73,9 +78,10 @@ namespace Shell {
   );
   void exec_pwd();
   void exec_cd(const std::vector<std::string>& args);
+  void exec_pipeline(const ParsedInput& input);
 
   // autocompletion
-  char* builtin_completion_generator(const char* text, int state);
-  char** builtin_completion(const char* text, int start, int /*end*/);
+  char* autocompletion_generator(const char* text, int state);
+  char** autocompletion(const char* text, int start, int /*end*/);
 
 }; // namespace Shell
