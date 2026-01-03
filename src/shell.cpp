@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <sys/wait.h>
 #include <fcntl.h>
+#include <algorithm>
 
 namespace Shell {
 
@@ -301,16 +302,48 @@ namespace Shell {
   }
 
   char* builtin_completion_generator(const char* text, int state) {
-    static size_t index;
-    static const char* builtins[] = {"echo", "exit", nullptr};
+    static size_t builtin_index;
+    static std::vector<std::string> matches;
+    static size_t match_index;
 
-    if (state == 0) index = 0;
+    if (state == 0) {
+      builtin_index = 0;
+      match_index = 0;
+      matches.clear();
+      std::string prefix(text);
 
-    while (builtins[index]) {
-      const char* name = builtins[index++];
-      if (strncmp(name, text, strlen(text)) == 0) {
-        return strdup(name);
+      static const char* builtins[] = {"echo", "exit", "type", "pwd", "cd", nullptr};
+      for (int i = 0; builtins[i]; ++i) {
+        if (std::string(builtins[i]).find(prefix) == 0) {
+          matches.push_back(builtins[i]);
+        }
       }
+
+      const char* path_env = std::getenv("PATH");
+      if (path_env) {
+        std::stringstream ss(path_env);
+        std::string dir;
+        while (std::getline(ss, dir, ':')) {
+          if (dir.empty()) continue;
+
+          std::error_code ec;
+          if (std::filesystem::exists(dir, ec) && std::filesystem::is_directory(dir, ec)) {
+            for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+              std::string filename = entry.path().filename().string();
+              if (filename.find(prefix) == 0 && is_executable(entry.path())) {
+                matches.push_back(filename);
+              }
+            }
+          }
+        }
+      }
+
+      std::sort(matches.begin(), matches.end());
+      matches.erase(std::unique(matches.begin(), matches.end()), matches.end());
+    }
+
+    if (match_index < matches.size()) {
+      return strdup(matches[match_index++].c_str());
     }
 
     return nullptr;
