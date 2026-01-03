@@ -46,7 +46,8 @@ namespace Shell {
       {"exit", {Action::exit, "exit"}},
       {"type", {Action::type, "type"}},
       {"pwd", {Action::pwd, "pwd"}},
-      {"cd", {Action::cd, "cd"}}
+      {"cd", {Action::cd, "cd"}},
+      {"history", {Action::history, "history"}}
     };
 
     auto it = look_up.find(cmd_name);
@@ -311,6 +312,15 @@ namespace Shell {
     }
   }
 
+  void exec_history() {
+    HIST_ENTRY** list = history_list();
+    if (list) {
+      for (int i = 0; list[i]; i++) {
+        std::cout << "  " << (i + history_base) << "  " << list[i]->line << "\n";
+      }
+    }
+  }
+
   void exec_pipeline(const ParsedInput& input) {
     if (input.stages.empty()) return;
 
@@ -358,13 +368,12 @@ namespace Shell {
           perror("execvp");
           _exit(1);
         } else {
-          // builtins
           if (stage.cmd.action == Action::echo) exec_echo(stage.args);
           else if (stage.cmd.action == Action::pwd) exec_pwd();
           else if (stage.cmd.action == Action::type) exec_type(stage.args);
           else if (stage.cmd.action == Action::cd) exec_cd(stage.args);
-          else if (stage.cmd.action == Action::exit) _exit(0);
-          _exit(0);
+          else if (stage.cmd.action == Action::history) exec_history();
+          _exit(0); 
         }
       } else if (pid > 0) {
         pids.push_back(pid);
@@ -399,7 +408,7 @@ namespace Shell {
       matches.clear();
       std::string prefix(text);
 
-      static const char* builtins[] = {"echo", "exit", "type", "pwd", "cd", nullptr};
+      static const char* builtins[] = {"echo", "exit", "type", "pwd", "cd", "history", nullptr};
       for (int i = 0; builtins[i]; ++i) {
         if (std::string(builtins[i]).find(prefix) == 0) {
           matches.push_back(builtins[i]);

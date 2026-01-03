@@ -80,6 +80,13 @@ int main() {
         break;
       }
 
+      case Shell::Action::history: {
+        Shell::Redirector out_guard(stage.stdout_redirection);
+        Shell::Redirector err_guard(stage.stderr_redirection);
+        Shell::exec_history();
+        break;
+      }
+
       default: 
         std::cout << "command not implemented\n";
         break;
