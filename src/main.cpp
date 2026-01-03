@@ -83,7 +83,7 @@ int main() {
       case Shell::Action::history: {
         Shell::Redirector out_guard(stage.stdout_redirection);
         Shell::Redirector err_guard(stage.stderr_redirection);
-        Shell::exec_history();
+        Shell::exec_history(stage.args);
         break;
       }
 

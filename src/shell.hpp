@@ -79,7 +79,7 @@ namespace Shell {
   );
   void exec_pwd();
   void exec_cd(const std::vector<std::string>& args);
-  void exec_history();
+  void exec_history(const std::vector<std::string>& args);
   void exec_pipeline(const ParsedInput& input);
 
   // autocompletion

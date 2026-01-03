@@ -312,12 +312,25 @@ namespace Shell {
     }
   }
 
-  void exec_history() {
+  void exec_history(const std::vector<std::string>& args) {
     HIST_ENTRY** list = history_list();
-    if (list) {
-      for (int i = 0; list[i]; i++) {
-        std::cout << "  " << (i + history_base) << "  " << list[i]->line << "\n";
+    if (!list) return;
+
+    int total_entries = 0;
+    while (list[total_entries]) {
+      total_entries++;
+    }
+
+    int start_index = 0;
+    if (!args.empty()) {
+      int n = std::stoi(args[0]);
+      if (n > 0 && n < total_entries) {
+        start_index = total_entries - n;
       }
+    }
+
+    for (int i = start_index; i < total_entries; i++) {
+      std::cout << "  " << (i + history_base) << "  " << list[i]->line << "\n";
     }
   }
 
@@ -372,7 +385,7 @@ namespace Shell {
           else if (stage.cmd.action == Action::pwd) exec_pwd();
           else if (stage.cmd.action == Action::type) exec_type(stage.args);
           else if (stage.cmd.action == Action::cd) exec_cd(stage.args);
-          else if (stage.cmd.action == Action::history) exec_history();
+          else if (stage.cmd.action == Action::history) exec_history(stage.args);
           _exit(0); 
         }
       } else if (pid > 0) {
