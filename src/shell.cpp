@@ -312,70 +312,80 @@ namespace Shell {
   }
 
   void exec_pipeline(const ParsedInput& input) {
-    if (input.stages.size() < 2) return;
+    if (input.stages.empty()) return;
 
-    auto exec_stage = [&](const PipeStage& stage) {
-      Redirector out_guard(stage.stdout_redirection);
-      Redirector err_guard(stage.stderr_redirection);
+    size_t num_stages = input.stages.size();
+    int prev_pipe_read_fd = -1;
 
-      switch (stage.cmd.action) {
-        case Action::echo:
-          exec_echo(stage.args);
-          _exit(0);
-        case Action::pwd:
-          exec_pwd();
-          _exit(0);
-        case Action::type:
-          exec_type(stage.args);
-          _exit(0);
-        case Action::cd:
-          exec_cd(stage.args);
-          _exit(0);
-        case Action::external_program: {
+    std::vector<pid_t> pids;
+
+    for (size_t i = 0; i < num_stages; ++i) {
+      int pipefd[2];
+      bool is_last = (i == num_stages - 1);
+
+      if (!is_last) {
+        if (pipe(pipefd) == -1) {
+          perror("pipe");
+          return;
+        }
+      }
+
+      pid_t pid = fork();
+      if (pid == 0) {
+        if (prev_pipe_read_fd != -1) {
+          dup2(prev_pipe_read_fd, STDIN_FILENO);
+          close(prev_pipe_read_fd);
+        }
+
+        if (!is_last) {
+          close(pipefd[0]);
+          dup2(pipefd[1], STDOUT_FILENO);
+          close(pipefd[1]);
+        }
+
+        Redirector out_guard(input.stages[i].stdout_redirection);
+        Redirector err_guard(input.stages[i].stderr_redirection);
+
+        const auto& stage = input.stages[i];
+        if (stage.cmd.action == Action::external_program) {
           std::vector<char*> argv;
           argv.push_back(const_cast<char*>(stage.cmd.cmd_name.c_str()));
           for (const auto& arg : stage.args) {
             argv.push_back(const_cast<char*>(arg.c_str()));
           }
           argv.push_back(nullptr);
-
           execvp(argv[0], argv.data());
           perror("execvp");
           _exit(1);
-       }
-        default:
-          std::cerr << stage.cmd.cmd_name << ": command not found\n";
-          _exit(1);
+        } else {
+          // builtins
+          if (stage.cmd.action == Action::echo) exec_echo(stage.args);
+          else if (stage.cmd.action == Action::pwd) exec_pwd();
+          else if (stage.cmd.action == Action::type) exec_type(stage.args);
+          else if (stage.cmd.action == Action::cd) exec_cd(stage.args);
+          else if (stage.cmd.action == Action::exit) _exit(0);
+          _exit(0);
+        }
+      } else if (pid > 0) {
+        pids.push_back(pid);
+
+        if (prev_pipe_read_fd != -1) {
+          close(prev_pipe_read_fd);
+        }
+
+        if (!is_last) {
+          close(pipefd[1]);
+          prev_pipe_read_fd = pipefd[0];
+        }
+      } else {
+        perror("fork");
+        return;
       }
-    };
-
-    int pipefd[2];
-    if (pipe(pipefd) == -1) {
-      perror("pipe");
-      return;
     }
 
-    pid_t pid1 = fork();
-    if (pid1 == 0) {
-      close(pipefd[0]);
-      dup2(pipefd[1], STDOUT_FILENO);
-      close(pipefd[1]);
-      exec_stage(input.stages[0]);
+    for (pid_t pid : pids) {
+      waitpid(pid, nullptr, 0);
     }
-
-    pid_t pid2 = fork();
-    if (pid2 == 0) {
-      close(pipefd[1]);
-      dup2(pipefd[0], STDIN_FILENO);
-      close(pipefd[0]);
-      exec_stage(input.stages[1]);
-    }
-
-    close(pipefd[0]);
-    close(pipefd[1]);
-
-    waitpid(pid1, nullptr, 0);
-    waitpid(pid2, nullptr, 0);
   }
 
   char* autocompletion_generator(const char* text, int state) {
