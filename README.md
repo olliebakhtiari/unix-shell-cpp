@@ -1,34 +1,111 @@
-[![progress-banner](https://backend.codecrafters.io/progress/shell/f6c567de-d778-4c52-94ba-2fbe345cbc35)](https://app.codecrafters.io/users/olliebakhtiari?r=2qF)
+# Shell Implementation in C++
 
-This is a starting point for C++ solutions to the
-["Build Your Own Shell" Challenge](https://app.codecrafters.io/courses/shell/overview).
+A simple Unix-like shell implemented in C++. This shell supports basic commands, redirection, pipelines, and command history.
 
-In this challenge, you'll build your own POSIX compliant shell that's capable of
-interpreting shell commands, running external programs and builtin commands like
-cd, pwd, echo and more. Along the way, you'll learn about shell command parsing,
-REPLs, builtin commands, and more.
+## Features
 
-**Note**: If you're viewing this repo on GitHub, head over to
-[codecrafters.io](https://codecrafters.io) to try the challenge.
+### Built-in Commands
+- `echo [args]` - Print arguments to stdout
+- `exit` - Exit the shell
+- `type <command>` - Show whether a command is a builtin or external executable
+- `pwd` - Print the current working directory
+- `cd [directory]` - Change directory (defaults to HOME if no argument)
+- `history` - Display command history
+  - `history <n>` - Show last n commands
+  - `history -r <file>` - Read history from file
+  - `history -w <file>` - Write history to file
+  - `history -a <file>` - Append new history to file
 
-# Passing the first stage
+### External Programs
+Execute any program found in PATH, with full argument support.
 
-The entry point for your `shell` implementation is in `src/main.cpp`. Study and
-uncomment the relevant code, and push your changes to pass the first stage:
+### Advanced Features
+- **Redirection**: `>`, `>>`, `2>`, `2>>` for stdout/stderr redirection
+- **Pipelines**: Chain commands with `|`
+- **Quoting**: Single and double quotes for argument parsing
+- **Escaping**: Backslash escaping (with differences between single/double quotes)
+- **Autocompletion**: Tab completion for commands and executables
+- **Command History**: Persistent history with readline integration
 
-```sh
-git commit -am "pass 1st stage" # any msg
-git push origin master
+## Building
+
+This project uses CMake for building.
+
+### Prerequisites
+- CMake 3.10+
+- C++17 compatible compiler
+- readline library
+- vcpkg (for dependency management)
+
+### Build Steps
+1. Clone the repository
+2. Run the build script: `./shell.sh`
+3. The executable will be in `build/shell`
+
+### Running Tests
+```bash
+cd build
+./tests
 ```
 
-Time to move on to the next stage!
+## Usage
 
-# Stage 2 & beyond
+Run the shell:
+```bash
+./shell.sh
+```
 
-Note: This section is for stages 2 and beyond.
+Or directly:
+```bash
+./build/shell
+```
 
-1. Ensure you have `cmake` installed locally
-1. Run `./your_program.sh` to run your program, which is implemented in
-   `src/main.cpp`.
-1. Commit your changes and run `git push origin master` to submit your solution
-   to CodeCrafters. Test output will be streamed to your terminal.
+The shell provides an interactive prompt `$ ` where you can enter commands.
+
+## Examples
+
+```bash
+$ echo hello world
+hello world
+$ pwd
+/home/user
+$ cd /tmp
+$ pwd
+/tmp
+$ ls | grep txt
+file.txt
+$ echo "hello > output.txt" > output.txt
+$ cat output.txt
+hello > output.txt
+$ history
+  1  echo hello world
+  2  pwd
+  ...
+```
+
+## Project Structure
+
+- `src/` - Source code
+  - `main.cpp` - Entry point
+  - `shell.cpp` - Shell implementation
+  - `shell.hpp` - Header file
+- `tests/` - Unit tests (Catch2)
+- `CMakeLists.txt` - Build configuration
+- `shell.sh` - Build script
+- `vcpkg.json` - Dependencies
+
+## Implementation Details
+
+- **Parsing**: Custom tokenization with quote and escape handling
+- **Execution**: Fork/exec for external programs, direct execution for builtins
+- **Pipelines**: Implemented using pipes and process management
+- **Redirection**: File descriptor manipulation
+- **History**: Integration with readline library
+
+## Contributing
+
+This is a Codecrafters challenge implementation. For the challenge requirements, see [Codecrafters Shell](https://codecrafters.io/challenges/shell).
+
+## License
+
+This project is part of Codecrafters and follows their licensing terms.

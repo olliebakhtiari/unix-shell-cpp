@@ -339,7 +339,12 @@ namespace Shell {
       }
 
       size_t pos;
-      int n = std::stoi(args[0], &pos);
+      int n;
+      try {
+        n = std::stoi(args[0], &pos);
+      } catch (const std::exception&) {
+        n = -1;
+      }
       HIST_ENTRY** list = history_list();
       if (!list) return;
 

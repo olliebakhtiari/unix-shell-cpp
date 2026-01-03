@@ -438,9 +438,14 @@ TEST_CASE("Standard Error redirection (2>) functional tests", "[redirection]") {
   }
 
   SECTION("External program redirects stderr to file") {
+    std::string cat_path = Shell::search_for_executable_on_path("cat");
+    if (cat_path.empty()) {
+      SKIP("cat not found in PATH");
+    }
+
     Shell::Redirection out_redir{"", STDOUT_FILENO, false};
     Shell::Redirection err_redir{err_file, STDERR_FILENO, false};
-    Shell::exec_external_program("cat", {"nonexistent_file_123"}, out_redir, err_redir);
+    Shell::exec_external_program(cat_path, {"nonexistent_file_123"}, out_redir, err_redir);
 
     std::ifstream ifs(err_file);
     std::string content;
@@ -531,6 +536,191 @@ TEST_CASE("Autocompletion logic", "[autocompletion]") {
     }
 
     REQUIRE(found_ls == true);
+  }
+}
+
+TEST_CASE("exec_history displays history", "[exec_history]") {
+  clear_history();
+
+  add_history("echo hello");
+  add_history("pwd");
+  add_history("ls -l");
+
+  std::stringstream ss;
+  auto old_cout = std::cout.rdbuf(ss.rdbuf());
+
+  Shell::exec_history({});
+
+  std::cout.rdbuf(old_cout);
+
+  std::string output = ss.str();
+  REQUIRE(output.find("echo hello") != std::string::npos);
+  REQUIRE(output.find("pwd") != std::string::npos);
+  REQUIRE(output.find("ls -l") != std::string::npos);
+}
+
+TEST_CASE("exec_history displays last n entries", "[exec_history]") {
+  clear_history();
+  add_history("cmd1");
+  add_history("cmd2");
+  add_history("cmd3");
+  add_history("cmd4");
+  add_history("cmd5");
+
+  std::stringstream ss;
+  auto old_cout = std::cout.rdbuf(ss.rdbuf());
+
+  Shell::exec_history({"3"});
+
+  std::cout.rdbuf(old_cout);
+
+  std::string output = ss.str();
+  REQUIRE(output.find("cmd3") != std::string::npos);
+  REQUIRE(output.find("cmd4") != std::string::npos);
+  REQUIRE(output.find("cmd5") != std::string::npos);
+  REQUIRE(output.find("cmd1") == std::string::npos);
+  REQUIRE(output.find("cmd2") == std::string::npos);
+}
+
+TEST_CASE("exec_history with invalid number", "[exec_history]") {
+  clear_history();
+  add_history("cmd1");
+
+  std::stringstream ss;
+  auto old_cout = std::cout.rdbuf(ss.rdbuf());
+
+  Shell::exec_history({"abc"});
+
+  std::cout.rdbuf(old_cout);
+
+  std::string output = ss.str();
+  REQUIRE(output.find("cmd1") != std::string::npos);
+}
+
+TEST_CASE("exec_history write to file", "[exec_history]") {
+  clear_history();
+  add_history("echo test");
+
+  std::string hist_file = "test_history.txt";
+  std::filesystem::remove(hist_file);
+
+  Shell::exec_history({"-w", hist_file});
+
+  std::ifstream ifs(hist_file);
+  std::string content;
+  std::getline(ifs, content);
+  REQUIRE(content.find("echo test") != std::string::npos);
+
+  std::filesystem::remove(hist_file);
+}
+
+TEST_CASE("exec_pipeline executes simple pipeline", "[exec_pipeline]") {
+  std::string temp_file = "temp_pipeline_output.txt";
+  std::filesystem::remove(temp_file);
+
+  Shell::ParsedInput input;
+  input.is_pipeline = true;
+  input.stages.push_back({
+    Shell::get_command("echo"),
+    {"hello"},
+    {"", STDOUT_FILENO},
+    {"", STDERR_FILENO}
+  });
+  input.stages.push_back({
+    Shell::get_command("cat"),
+    {},
+    {temp_file, STDOUT_FILENO, false},
+    {"", STDERR_FILENO}
+  });
+
+  if (input.stages[1].cmd.action != Shell::Action::external_program) {
+    SKIP("cat not found in PATH");
+  }
+
+  Shell::exec_pipeline(input);
+
+  std::ifstream ifs(temp_file);
+  std::string content;
+  std::getline(ifs, content);
+  std::filesystem::remove(temp_file);
+
+  REQUIRE(content == "hello");
+}
+
+TEST_CASE("exec_pipeline with three stages", "[exec_pipeline]") {
+  std::string temp_file = "temp_pipeline3_output.txt";
+  std::filesystem::remove(temp_file);
+
+  Shell::ParsedInput input;
+  input.is_pipeline = true;
+  input.stages.push_back({
+    Shell::get_command("echo"),
+    {"hello", "world"},
+    {"", STDOUT_FILENO},
+    {"", STDERR_FILENO}
+  });
+  input.stages.push_back({
+    Shell::get_command("grep"),
+    {"hello"},
+    {"", STDOUT_FILENO},
+    {"", STDERR_FILENO}
+  });
+  input.stages.push_back({
+    Shell::get_command("cat"),
+    {},
+    {temp_file, STDOUT_FILENO, false},
+    {"", STDERR_FILENO}
+  });
+
+  if (input.stages[1].cmd.action != Shell::Action::external_program ||
+      input.stages[2].cmd.action != Shell::Action::external_program) {
+    SKIP("grep or cat not found in PATH");
+  }
+
+  Shell::exec_pipeline(input);
+
+  std::ifstream ifs(temp_file);
+  std::string content;
+  std::getline(ifs, content);
+  std::filesystem::remove(temp_file);
+
+  REQUIRE(content == "hello world");
+}
+
+TEST_CASE("exec_external_program executes command", "[exec_external_program]") {
+  std::string echo_path = Shell::search_for_executable_on_path("echo");
+  if (echo_path.empty()) {
+    SKIP("echo not found in PATH");
+  }
+
+  std::string temp_file = "temp_echo_output.txt";
+  std::filesystem::remove(temp_file);
+
+  Shell::exec_external_program(echo_path, {"test"}, {temp_file, STDOUT_FILENO, false}, {"", STDERR_FILENO});
+
+  std::ifstream ifs(temp_file);
+  std::string content;
+  std::getline(ifs, content);
+  std::filesystem::remove(temp_file);
+
+  REQUIRE(content == "test");
+}
+
+TEST_CASE("search_for_executable_on_path finds executable", "[search_for_executable_on_path]") {
+  std::string path = Shell::search_for_executable_on_path("ls");
+  REQUIRE(!path.empty());
+  REQUIRE(path.find("ls") != std::string::npos);
+}
+
+TEST_CASE("search_for_executable_on_path returns empty for non-existent", "[search_for_executable_on_path]") {
+  std::string path = Shell::search_for_executable_on_path("nonexistentcmd12345");
+  REQUIRE(path.empty());
+}
+
+TEST_CASE("is_executable checks file permissions", "[is_executable]") {
+  std::string ls_path = Shell::search_for_executable_on_path("ls");
+  if (!ls_path.empty()) {
+    REQUIRE(Shell::is_executable(ls_path));
   }
 }
 
