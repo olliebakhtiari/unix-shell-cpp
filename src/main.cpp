@@ -8,6 +8,12 @@ int main() {
 
   signal(SIGINT, SIG_IGN);
 
+  const char* histfile = std::getenv("HISTFILE");
+  if (histfile) {
+    read_history(histfile);
+    Shell::history_lines_at_last_sync = history_length; 
+  }
+
   rl_attempted_completion_function = Shell::autocompletion;
   rl_completion_append_character = ' ';
 
@@ -36,7 +42,7 @@ int main() {
 
     const auto& stage = parsed_input.stages[0];
 
-    if (stage.cmd.action == Shell::Action::exit) return 0;
+    if (stage.cmd.action == Shell::Action::exit) break;
 
     switch (stage.cmd.action) {
       case Shell::Action::not_found: {
@@ -90,6 +96,13 @@ int main() {
       default: 
         std::cout << "command not implemented\n";
         break;
+    }
+  }
+
+  if (histfile) {
+    int new_lines = history_length - Shell::history_lines_at_last_sync;
+    if (new_lines > 0) {
+      append_history(new_lines, histfile);
     }
   }
 

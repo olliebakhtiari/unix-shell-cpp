@@ -10,6 +10,8 @@
 
 namespace Shell {
 
+  extern std::size_t history_lines_at_last_sync;
+
   enum class Action {
     echo,
     exit,

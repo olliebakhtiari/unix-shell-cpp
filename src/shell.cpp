@@ -10,6 +10,8 @@
 
 namespace Shell {
 
+  std::size_t history_lines_at_last_sync = 0;
+
   Redirector::Redirector(Redirection r) 
     : old_fd(-1), file_fd(-1), target_fd(r.file_descriptor) {
       if (r.path.empty()) return;
@@ -313,24 +315,49 @@ namespace Shell {
   }
 
   void exec_history(const std::vector<std::string>& args) {
-    HIST_ENTRY** list = history_list();
-    if (!list) return;
-
-    int total_entries = 0;
-    while (list[total_entries]) {
-      total_entries++;
-    }
-
-    int start_index = 0;
     if (!args.empty()) {
-      int n = std::stoi(args[0]);
-      if (n > 0 && n < total_entries) {
-        start_index = total_entries - n;
+      std::string flag = args[0];
+
+      if (flag == "-r" && args.size() > 1) {
+        read_history(args[1].c_str());
+        return;
       }
+
+      if (flag == "-w" && args.size() > 1) {
+        write_history(args[1].c_str());
+        return;
+      }
+
+      if (flag == "-a" && args.size() > 1) {
+        int current_total = history_length;
+        int new_lines = current_total - history_lines_at_last_sync;
+        if (new_lines > 0) {
+          append_history(new_lines, args[1].c_str());
+        }
+        history_lines_at_last_sync = current_total; 
+        return;
+      }
+
+      size_t pos;
+      int n = std::stoi(args[0], &pos);
+      HIST_ENTRY** list = history_list();
+      if (!list) return;
+
+      int total = 0;
+      while (list[total]) total++;
+
+      int start = (n > 0 && n < total) ? total - n : 0;
+      for (int i = start; i < total; i++) {
+        std::cout << "  " << (i + history_base) << "  " << list[i]->line << "\n";
+      }
+      return;
     }
 
-    for (int i = start_index; i < total_entries; i++) {
-      std::cout << "  " << (i + history_base) << "  " << list[i]->line << "\n";
+    HIST_ENTRY** list = history_list();
+    if (list) {
+      for (int i = 0; list[i]; i++) {
+        std::cout << "  " << (i + history_base) << "  " << list[i]->line << "\n";
+      }
     }
   }
 
